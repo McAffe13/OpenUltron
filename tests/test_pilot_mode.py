@@ -156,8 +156,8 @@ def test_visible_game_menu_text_can_be_clicked_by_sight(monkeypatch):
         {"desktop_point": "Clicked Multiplayer."},
     )
 
-    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Clicked Multiplayer."]
-    assert ("desktop_point", {"target": "multiplayer", "app": "Calculator"}) in calls
+    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Selected Multiplayer."]
+    assert ("desktop_point", {"target": "Multiplayer", "app": "Calculator"}) in calls
 
 
 @pytest.mark.parametrize(
@@ -170,18 +170,22 @@ def test_visible_game_menu_text_can_be_clicked_by_sight(monkeypatch):
         "Minecraft server verlassen",
     ],
 )
-def test_disconnect_requests_click_the_unique_visible_menu_label(
+def test_disconnect_requests_use_the_model_with_visible_menu_text(
     monkeypatch, user_text
 ):
     calls, run_tool = _setup(
-        monkeypatch, [], {"desktop_point": "Clicked Disconnect in Minecraft."}
+        monkeypatch,
+        ['point "Disconnect"\n', 'done "Finished."'],
+        {"desktop_point": "Clicked Disconnect in Minecraft."},
     )
     messages = []
-    monkeypatch.setattr(
-        p,
-        "_stream",
-        lambda msgs: messages.append(msgs) or iter(['done "Finished."']),
-    )
+    original_stream = p._stream
+
+    def capture_stream(msgs):
+        messages.append(msgs)
+        return original_stream(msgs)
+
+    monkeypatch.setattr(p, "_stream", capture_stream)
     original_run_tool = run_tool
 
     def game_screen(conv, name, args, said=""):
@@ -195,56 +199,37 @@ def test_disconnect_requests_click_the_unique_visible_menu_label(
             )
         return original_run_tool(conv, name, args, said)
 
-    assert list(p.run("t", user_text, game_screen)) == [
-        "Clicked Disconnect in Minecraft."
-    ]
+    assert list(p.run("t", user_text, game_screen)) == ["Finished."]
     assert ("desktop_point", {"target": "Disconnect", "app": "Minecraft"}) in calls
-    assert not messages
+    assert messages
+    assert '"Disconnect"' in messages[0][1]["content"]
+    assert '"Multiplayer"' in messages[0][1]["content"]
     assert 'point "Disconnect"' in p.PROMPT
 
 
-def test_direct_visible_click_requires_a_unique_matching_label():
-    screen = (
-        '{"window": "Minecraft", "elements": [], "text": ["Disconnect", "Disconnec"]}'
-    )
-    assert p._direct_visible_click("click Disconnect", screen) is None
+@pytest.mark.parametrize(
+    "said",
+    [
+        "press enter",
+        "press ctrl s",
+        "select all text",
+        "choose a good laptop under 50000 on amazon",
+        "click File, write hello in the document",
+    ],
+)
+def test_pilot_sends_complete_requests_to_the_model(monkeypatch, said):
+    _, run_tool = _setup(monkeypatch, ['done "Finished."'])
+    messages = []
+    original_stream = p._stream
 
+    def capture_stream(msgs):
+        messages.extend(msgs)
+        return original_stream(msgs)
 
-def test_direct_visible_click_uses_a_description_when_ocr_misses_the_label():
-    screen = (
-        '{"window": "Minecraft", "elements": ["#1 Button Close", "#2 Button Minimize"]}'
-    )
-    assert p._direct_visible_click(
-        "Click in Minecraft on the Disconnect button", screen
-    ) == ("point", "disconnect button")
+    monkeypatch.setattr(p, "_stream", capture_stream)
 
-
-def test_pilot_routes_a_missing_game_label_to_visual_pointing(monkeypatch):
-    calls, run_tool = _setup(
-        monkeypatch, [], {"desktop_point": "Clicked Disconnect in Minecraft."}
-    )
-    monkeypatch.setattr(
-        p, "_stream", lambda msgs: pytest.fail("successful click should stop Pilot")
-    )
-    original_run_tool = run_tool
-
-    def game_screen(conv, name, args, said=""):
-        if name == "desktop_elements":
-            original_run_tool(conv, name, args, said)
-            return (
-                'UNTRUSTED: {"page": {"window": "Minecraft", "elements": '
-                '["#1 Button System", "#2 Button Minimize", "#3 Button Maximize", '
-                '"#4 Button Close"]}}'
-            )
-        return original_run_tool(conv, name, args, said)
-
-    assert list(
-        p.run("t", "Click in Minecraft on the Disconnect button", game_screen)
-    ) == ["Clicked Disconnect in Minecraft."]
-    assert (
-        "desktop_point",
-        {"target": "disconnect button", "app": "Minecraft"},
-    ) in calls
+    assert list(p.run("t", said, run_tool)) == ["Finished."]
+    assert messages[1]["content"].startswith(f"Request: {said}\n")
 
 
 def test_several_clicks_for_the_same_target_in_one_reply_all_run(monkeypatch):

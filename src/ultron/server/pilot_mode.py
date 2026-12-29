@@ -20,7 +20,6 @@ import queue
 import re
 import threading
 import time
-from difflib import SequenceMatcher
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -437,106 +436,6 @@ def _screen_data(screen: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _visible_labels(screen: str) -> list[str]:
-    data = _screen_data(screen)
-    labels = _controls(screen)
-    text = data.get("text", [])
-    if isinstance(text, list):
-        control_names = {label.casefold() for label in labels}
-        labels.extend(
-            str(label).strip()
-            for label in text
-            if str(label).strip() and str(label).strip().casefold() not in control_names
-        )
-    return labels
-
-
-def _direct_visible_click(text: str, screen: str) -> tuple[str, str] | None:
-    """Resolve an explicit click request to one unambiguous, visible label."""
-    words = re.findall(r"[^\W_]+", (text or "").casefold())
-    if not words or {"and", "then", "und", "danach"}.intersection(words):
-        return None
-    click_verbs = {
-        "click",
-        "tap",
-        "press",
-        "select",
-        "choose",
-        "hit",
-        "klick",
-        "klicke",
-        "anklicken",
-        "wähle",
-        "waehle",
-        "drücke",
-        "druecke",
-    }
-    is_click_request = bool(click_verbs.intersection(words))
-    disconnect_intent = "server" in words and any(
-        word in {"leave", "exit", "quit", "verlassen", "verlass", "trennen"}
-        or SequenceMatcher(None, word, "disconnect").ratio() >= 0.82
-        for word in words
-    )
-    if not is_click_request and not disconnect_intent:
-        return None
-
-    matches = []
-    for label in _visible_labels(screen):
-        label_words = re.findall(r"[^\W_]+", label.casefold())
-        if not label_words:
-            continue
-        exact = all(word in words for word in label_words)
-        misspelled = len(label_words) == 1 and any(
-            SequenceMatcher(None, label_words[0], word).ratio() >= 0.84
-            for word in words
-        )
-        paraphrased_disconnect = label_words == ["disconnect"] and disconnect_intent
-        if exact or misspelled or paraphrased_disconnect:
-            matches.append(label)
-    if not matches:
-        if disconnect_intent:
-            return "point", "Disconnect button"
-        ignored = click_verbs | {
-            "a",
-            "an",
-            "can",
-            "could",
-            "from",
-            "in",
-            "mc",
-            "minecraft",
-            "on",
-            "each",
-            "every",
-            "all",
-            "control",
-            "element",
-            "item",
-            "menu",
-            "please",
-            "the",
-            "to",
-            "ultron",
-            "you",
-        }
-        requested_words = [word for word in words if word not in ignored]
-        meaningful = set(requested_words) - {
-            "button",
-            "control",
-            "element",
-            "item",
-            "menu",
-        }
-        if meaningful:
-            requested = " ".join(requested_words)
-            return "point", requested
-    if len(matches) != 1:
-        return None
-    label = matches[0]
-    controls = {control.casefold() for control in _controls(screen)}
-    return ("click", label) if label.casefold() in controls else ("point", label)
-
-
 def _named_on_page(conv: str, name: str, run_tool) -> bool:  # noqa: ANN001
     """Is a control on the page in front named exactly *name*? Read only for an ending
     that is a file and a domain both, so a plain site costs no page read."""
@@ -679,7 +578,6 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     done_lines: list[str] = []
     click_attempts: dict[str, int] = {}
     previous_screen = ""
-    direct_click_used = False
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
 
@@ -770,21 +668,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
             ]
             acted = False
             reply_clicks: dict[str, int] = {}
-            direct = (
-                _direct_visible_click(said, screen) if not direct_click_used else None
-            )
-            direct_action_this_round = direct is not None
-            if direct:
-                direct_click_used = True
-                action, target = direct
-                command = (
-                    f'{action} "{target}"\n'
-                    if action == "point"
-                    else f'click "{target}"\n'
-                )
-                chunks = iter([command])
-            else:
-                chunks = _stream(msgs)
+            chunks = _stream(msgs)
             for line in _lines(_until_stopped(chunks, stop)):
                 step = parse(line)
                 if step is None:
@@ -844,9 +728,6 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                         ultron_brain._announce(ultron_brain._DRAFTS[conv]),
                         "waiting for your yes",
                     )
-                    return
-                if direct_action_this_round and result.startswith("Clicked"):
-                    yield finish(result, "done")
                     return
                 if cmd in _CHANGES:
                     opened = _opened_name(a["text"])
