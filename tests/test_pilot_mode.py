@@ -160,7 +160,7 @@ def test_visible_game_menu_text_can_be_clicked_by_sight(monkeypatch):
     assert ("desktop_point", {"target": "Multiplayer", "app": "Calculator"}) in calls
 
 
-def test_a_target_is_clicked_at_most_twice_per_request(monkeypatch):
+def test_several_clicks_for_the_same_target_in_one_reply_all_run(monkeypatch):
     calls, run_tool = _setup(
         monkeypatch,
         [
@@ -174,6 +174,54 @@ def test_a_target_is_clicked_at_most_twice_per_request(monkeypatch):
     assert [call for call in calls if call[0] == "desktop_click"] == [
         ("desktop_click", {"name": "Multiplayer", "app": "Calculator"}),
         ("desktop_click", {"name": "Multiplayer", "app": "Calculator"}),
+        ("desktop_click", {"name": "Multiplayer", "app": "Calculator"}),
+    ]
+
+
+def test_click_limit_resets_when_the_screen_changes(monkeypatch):
+    calls = []
+    screens = iter(
+        [
+            '{"window": "Game", "elements": ["#3 Button First"]}',
+            '{"window": "Game", "elements": ["#3 Button Second"]}',
+            '{"window": "Game", "elements": ["#3 Button Third"]}',
+            '{"window": "Game", "elements": ["#3 Button Fourth"]}',
+        ]
+    )
+    replies = iter(["click #3\n", "click #3\n", "click #3\n", 'done "Finished."'])
+    fake_dc = types.SimpleNamespace(GLIDE=False)
+    fake_desktop_control(monkeypatch, fake_dc)
+    monkeypatch.setattr(p, "_Stop", _NoStop)
+    monkeypatch.setattr(p, "_stream", lambda msgs: iter([next(replies)]))
+
+    def run_tool(conv, name, args, said=""):
+        calls.append((name, args))
+        if name == "desktop_elements":
+            return next(screens)
+        return "ok"
+
+    assert list(p.run("t", "press each button", run_tool)) == ["Finished."]
+    assert [call for call in calls if call[0] == "desktop_click"] == [
+        ("desktop_click", {"id": 3, "app": "Game"}),
+        ("desktop_click", {"id": 3, "app": "Game"}),
+        ("desktop_click", {"id": 3, "app": "Game"}),
+    ]
+
+
+def test_click_limit_applies_across_replies_when_the_screen_is_unchanged(
+    monkeypatch,
+):
+    calls, run_tool = _setup(
+        monkeypatch,
+        ['click "Next"\n', 'click "Next"\n', 'click "Next"\n'],
+    )
+
+    assert list(p.run("t", "continue", run_tool)) == [
+        "I couldn't work out what to do next, so I stopped."
+    ]
+    assert [call for call in calls if call[0] == "desktop_click"] == [
+        ("desktop_click", {"name": "Next", "app": "Calculator"}),
+        ("desktop_click", {"name": "Next", "app": "Calculator"}),
     ]
 
 

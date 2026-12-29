@@ -65,8 +65,8 @@ in the list or clearly on screen. The list is in the order the items appear, top
 bottom, so "the 6th item" is the sixth one in it, headings included. Write every step
 you can do on this screen at once. After one that opens a new window or page, stop: you
 then get the new screen.
-Never click the same target more than twice in one request; if it did not react, try
-another approach instead.
+If the screen stays unchanged after a click, do not retry that target more than twice.
+Several clicks planned together in one reply are allowed.
 Never repeat a step that already worked. done is only accepted once you have seen the
 result on the screen: after acting, just stop, and you get the new screen to check.
 Some apps and games draw their own menus, so their buttons may not be in the list.
@@ -563,7 +563,8 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
     done_lines: list[str] = []
-    click_attempts: dict[tuple[str, str], int] = {}
+    click_attempts: dict[str, int] = {}
+    previous_screen = ""
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
 
@@ -627,6 +628,9 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
             _status("looking")
             _cursor(state="thinking", verb="", label="looking", typed="")
             screen, opened = _screen(conv, run_tool, opened), ""
+            if screen != previous_screen:
+                click_attempts.clear()
+            previous_screen = screen
             # Act in the window just read, even if another one jumps in front meanwhile.
             m = _WINDOW.search(screen)
             app = json.loads(f'"{m[1]}"') if m else ""
@@ -640,6 +644,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 },
             ]
             acted = False
+            reply_clicks: dict[str, int] = {}
             for line in _lines(_until_stopped(_stream(msgs), stop)):
                 step = parse(line)
                 if step is None:
@@ -667,7 +672,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                         if cmd == "click"
                         else a["text"]
                     )
-                    key = (app.casefold(), target.strip().casefold())
+                    key = target.strip().casefold()
                     attempts = click_attempts.get(key, 0)
                     if attempts >= MAX_CLICK_ATTEMPTS:
                         done_lines.append(
@@ -676,7 +681,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                             "a different action."
                         )
                         continue
-                    click_attempts[key] = attempts + 1
+                    reply_clicks[key] = reply_clicks.get(key, 0) + 1
                 _status(line.strip()[:60])
                 STATE["step"] += 1
                 _cursor(
@@ -702,6 +707,8 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 if cmd in _CHANGES:
                     opened = _opened_name(a["text"])
                     break  # look at the new screen before going on
+            for target, count in reply_clicks.items():
+                click_attempts[target] = click_attempts.get(target, 0) + count
             if stop.why:
                 yield finish(stop.why, "stopped")
                 return

@@ -16,9 +16,11 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as w
 import functools
+import hashlib
 import math
 import re
 import sys
+import threading
 import time
 from typing import Any, NamedTuple
 
@@ -806,6 +808,40 @@ def _texts(win: Any, limit: int = 15) -> list[str]:
     return out
 
 
+_OCR_TEXT_CACHE: dict[int, tuple[tuple[tuple[int, int], bytes], list[str]]] = {}
+_OCR_TEXT_CACHE_LOCK = threading.Lock()
+
+
+def _custom_drawn_text(win: Any) -> list[str]:
+    """Read labels from custom-drawn windows only during Pilot; reuse OCR for images
+    that have not changed."""
+    if not GLIDE:
+        return []
+    shot = _picture(win)
+    if shot is None:
+        return []
+    image, _ = shot
+    signature = (
+        image.size,
+        hashlib.blake2b(image.tobytes(), digest_size=16).digest(),
+    )
+    hwnd = win.NativeWindowHandle
+    with _OCR_TEXT_CACHE_LOCK:
+        cached = _OCR_TEXT_CACHE.get(hwnd)
+        if cached and cached[0] == signature:
+            return cached[1]
+        lines = screen_text.ocr(image)
+        visible: list[str] = []
+        if lines and not screen_text.asks_for_secret(lines):
+            visible = [
+                " ".join(str(word[0]) for word in line if word and word[0])[:120]
+                for line in lines
+            ]
+            visible = [line for line in visible if line][:15]
+        _OCR_TEXT_CACHE[hwnd] = (signature, visible)
+        return visible
+
+
 def _elements(win: Any, limit: int = 120) -> list[_El]:
     return _snapshot(win, fresh=True)[:limit]
 
@@ -908,10 +944,13 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
         min(r.bottom, y + height),
     )
     # the picture is of the screen: if another app covers it, we'd read and click that
-    if not focus(win.NativeWindowHandle) or box[2] <= box[0] or box[3] <= box[1]:
+    hwnd = win.NativeWindowHandle
+    already_front = getattr(_user32, "GetForegroundWindow", lambda: 0)() == hwnd
+    if not focus(hwnd) or box[2] <= box[0] or box[3] <= box[1]:
         return None
     CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
-    time.sleep(0.3)
+    if not already_front:
+        time.sleep(0.3)
     try:
         return ImageGrab.grab(bbox=box, all_screens=True).convert("RGB"), box
     finally:
@@ -1166,20 +1205,12 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             texts = _texts(win)
             if texts:
                 page["text"] = texts
-            else:
+            elif not shown and GLIDE:
                 # Games and other custom-drawn apps often expose no text through
                 # UI Automation. Read their visible labels locally so Pilot can use
                 # desktop_point's existing OCR-based click path.
-                lines = _read(win)[0]
-                if lines and not screen_text.asks_for_secret(lines):
-                    visible = [
-                        " ".join(str(word[0]) for word in line if word and word[0])[
-                            :120
-                        ]
-                        for line in lines
-                    ]
-                    if visible := [line for line in visible if line]:
-                        page["text"] = visible[:15]
+                if visible := _custom_drawn_text(win):
+                    page["text"] = visible
             return {"page": page}  # untrusted, like a web page
 
         if name == "desktop_click":
