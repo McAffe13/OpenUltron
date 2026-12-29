@@ -167,7 +167,7 @@ Grab a free key at **[build.nvidia.com](https://build.nvidia.com)** (starts with
 
 > **"Ultron, what's the weather?"** … then **"Ultron, pilot mode. Open Calculator and add 12 and 30."**
 
-Pilot looks at up to 8 screens per request. For a long job it stops and asks; say *"keep going"* and it carries on.
+Pilot can look at up to 20 screens per request. For longer jobs, tell it to continue.
 
 ### On your phone (Android)
 
@@ -190,7 +190,7 @@ The timers, alarms, flashlight and volume work before you add any key. Everythin
 - "What's on my screen" uses a **local** vision model; those screenshots never leave your PC.
 - Vision mode sends one webcam frame per question to a free cloud vision model. It's never saved.
 - When you ask about your mail, calendar or the web, that text goes to the model you chose, like any request.
-- Pilot's driver is a free cloud model by default; you can point `ULTRON_PILOT_MODEL` at another one. Pilot sends the AI the **names** of the buttons on screen. Only to click an icon with no name does it send one picture of that one window to a free cloud vision model, never while a password field is showing, and Ultron doesn't log the picture. That model provider's own policy applies.
+- Pilot's driver is a free cloud model by default; you can point `ULTRON_PILOT_MODEL` at another one. Pilot sends the AI the **names** of the buttons on screen. If an app draws its own interface and exposes no controls, Pilot reads visible words locally with OCR and includes them in the screen context. To click an icon with no name, it sends one picture of that window to a free cloud vision model, never while a password field is showing, and Ultron doesn't log the picture. That model provider's own policy applies.
 
 **On the phone**
 

@@ -145,6 +145,50 @@ def test_nothing_is_typed_where_a_password_label_is_read(screen):
     assert "password" in d.run("desktop_type", {"text": "x"}, "")
 
 
+def test_custom_drawn_menu_text_is_added_when_uia_has_no_text(screen, monkeypatch):
+    from contextlib import nullcontext
+
+    monkeypatch.setitem(
+        sys.modules,
+        "uiautomation",
+        NS(UIAutomationInitializerInThread=nullcontext),
+    )
+    monkeypatch.setattr(d, "_window", lambda app: screen.win)
+    monkeypatch.setattr(d, "_elements", lambda win: [])
+    monkeypatch.setattr(d, "_texts", lambda win: [])
+    monkeypatch.setattr(
+        d,
+        "_read",
+        lambda win: (
+            [_line("Singleplayer"), _line("Multiplayer", y=40)],
+            0,
+            0,
+        ),
+    )
+
+    result = d.run("desktop_elements", {"app": "Minecraft"}, "")
+
+    assert result["page"]["text"] == ["Singleplayer", "Multiplayer"]
+
+
+def test_custom_drawn_ocr_does_not_expose_a_secret_label(screen, monkeypatch):
+    from contextlib import nullcontext
+
+    monkeypatch.setitem(
+        sys.modules,
+        "uiautomation",
+        NS(UIAutomationInitializerInThread=nullcontext),
+    )
+    monkeypatch.setattr(d, "_window", lambda app: screen.win)
+    monkeypatch.setattr(d, "_elements", lambda win: [])
+    monkeypatch.setattr(d, "_texts", lambda win: [])
+    monkeypatch.setattr(d, "_read", lambda win: ([_line("Enter", "password")], 0, 0))
+
+    result = d.run("desktop_elements", {"app": "Minecraft"}, "")
+
+    assert "text" not in result["page"]
+
+
 def test_drag_and_a_drop_on_the_bin_asks(screen):
     screen.lines = [_line("Report"), _line("Archive", y=100), _line("Bin", y=200)]
     d.run("desktop_drag", {"source": "Report", "target": "Archive"}, "")

@@ -149,6 +149,41 @@ def test_runs_each_line_and_looks_again_after_open(monkeypatch):
     assert said == ["It's 42, sir."]
 
 
+def test_visible_game_menu_text_can_be_clicked_by_sight(monkeypatch):
+    calls, run_tool = _setup(
+        monkeypatch,
+        ['point "Multiplayer"\n', 'done "Selected Multiplayer."'],
+        {"desktop_point": "Clicked Multiplayer."},
+    )
+
+    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Selected Multiplayer."]
+    assert ("desktop_point", {"target": "Multiplayer", "app": "Calculator"}) in calls
+
+
+def test_a_target_is_clicked_at_most_twice_per_request(monkeypatch):
+    calls, run_tool = _setup(
+        monkeypatch,
+        [
+            'click "Multiplayer"\nclick "Multiplayer"\nclick "Multiplayer"\n',
+            'done "Finished."',
+        ],
+    )
+
+    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Finished."]
+
+    assert [call for call in calls if call[0] == "desktop_click"] == [
+        ("desktop_click", {"name": "Multiplayer", "app": "Calculator"}),
+        ("desktop_click", {"name": "Multiplayer", "app": "Calculator"}),
+    ]
+
+
+def test_a_request_can_continue_past_the_old_eight_screen_limit(monkeypatch):
+    calls, run_tool = _setup(monkeypatch, ["wait 1\n"] * 9 + ['done "Finished."'])
+
+    assert list(p.run("t", "finish this task", run_tool)) == ["Finished."]
+    assert len([call for call in calls if call[0] == "desktop_elements"]) == 10
+
+
 def test_a_risky_click_waits_for_yes(monkeypatch):
     from ultron.server import ultron_brain
 

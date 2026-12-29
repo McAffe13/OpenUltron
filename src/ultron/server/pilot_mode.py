@@ -33,7 +33,8 @@ STATE: dict[str, Any] = {
     "since": 0.0,
     "took": 0.0,
 }
-ROUNDS = 8  # screens looked at per request
+ROUNDS = 20  # screens looked at per request
+MAX_CLICK_ATTEMPTS = 2  # don't keep hitting one control when it fails to react
 MOVED_PX = 40  # the user moving the mouse this far stops the run
 # Through OmniRoute. The default fast model is too weak to drive (it stacked extra
 # presses in tests); this one did 12+30 right every time in ~2 s. Free on NVIDIA.
@@ -51,7 +52,7 @@ Each turn you get the user's request, the active window and its controls
 Answer ONLY with commands, one per line, nothing else:
 open "App name or website"      launch an app, or open a site in the browser
 click "Name"                    click the control with that name (add: double / right)
-point "what it looks like"      click by sight: an icon or picture with no name
+point "what it looks like"      click by sight: visible text or an icon not in the list
 type "text"                     type into the focused field
 press KEYS                      e.g. enter, ctrl+t, alt+tab, pagedown
 scroll down | scroll up
@@ -64,8 +65,12 @@ in the list or clearly on screen. The list is in the order the items appear, top
 bottom, so "the 6th item" is the sixth one in it, headings included. Write every step
 you can do on this screen at once. After one that opens a new window or page, stop: you
 then get the new screen.
+Never click the same target more than twice in one request; if it did not react, try
+another approach instead.
 Never repeat a step that already worked. done is only accepted once you have seen the
 result on the screen: after acting, just stop, and you get the new screen to check.
+Some apps and games draw their own menus, so their buttons may not be in the list.
+For visible menu text that is missing from the list, use point with the exact words.
 
 Example. Request: add 2 and 3. Screen: Calculator, text "Display is 7".
 Your reply:
@@ -558,6 +563,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     desktop_control.HALT = lambda: bool(stop.why)  # Esc also ends a long typing
     desktop_control.GLIDE = True  # the pointer flies to each target, so you see it move
     done_lines: list[str] = []
+    click_attempts: dict[tuple[str, str], int] = {}
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
 
@@ -655,6 +661,22 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                         break
                     yield finish(a["text"], "done")
                     return
+                if cmd in ("click", "point"):
+                    target = (
+                        str(a["id"] if a.get("id") is not None else a.get("name", ""))
+                        if cmd == "click"
+                        else a["text"]
+                    )
+                    key = (app.casefold(), target.strip().casefold())
+                    attempts = click_attempts.get(key, 0)
+                    if attempts >= MAX_CLICK_ATTEMPTS:
+                        done_lines.append(
+                            f"{line.strip()} -> Skipped: already tried this target "
+                            f"{MAX_CLICK_ATTEMPTS} times; inspect the screen or try "
+                            "a different action."
+                        )
+                        continue
+                    click_attempts[key] = attempts + 1
                 _status(line.strip()[:60])
                 STATE["step"] += 1
                 _cursor(
@@ -694,7 +716,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 )
                 return
         yield finish(
-            "I stopped after several steps; tell me if there's more to do.", "done"
+            "I reached the step limit before finishing; tell me to continue.", "stopped"
         )
     except Exception as exc:
         logger.warning("Pilot run failed: %s", exc)

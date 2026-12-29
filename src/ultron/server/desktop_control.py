@@ -32,7 +32,8 @@ TOOLS = [
         "function": {
             "name": "desktop_elements",
             "description": "List the buttons, links, menus, fields and section headings visible in a desktop app window "
-            "(any app, incl. the browser's own prompts), numbered in page order. Use before desktop_click. The numbers are only ids: "
+            "(any app, incl. the browser's own prompts), numbered in page order. When the app draws its own interface, "
+            "also read visible words from the screen. Use before desktop_click. The numbers are only ids: "
             "'the first result/video' is the first one under the matching heading, not #1.",
             "parameters": {
                 "type": "object",
@@ -1162,8 +1163,23 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             shown = _SHOWN[win.NativeWindowHandle] = _elements(win)
             items = [f"#{i} {e.type} {e.name[:60]}" for i, e in enumerate(shown, 1)]
             page = {"window": win.Name, "elements": items}
-            if texts := _texts(win):
+            texts = _texts(win)
+            if texts:
                 page["text"] = texts
+            else:
+                # Games and other custom-drawn apps often expose no text through
+                # UI Automation. Read their visible labels locally so Pilot can use
+                # desktop_point's existing OCR-based click path.
+                lines = _read(win)[0]
+                if lines and not screen_text.asks_for_secret(lines):
+                    visible = [
+                        " ".join(str(word[0]) for word in line if word and word[0])[
+                            :120
+                        ]
+                        for line in lines
+                    ]
+                    if visible := [line for line in visible if line]:
+                        page["text"] = visible[:15]
             return {"page": page}  # untrusted, like a web page
 
         if name == "desktop_click":
