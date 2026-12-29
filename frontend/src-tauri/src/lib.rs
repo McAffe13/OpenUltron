@@ -2536,34 +2536,33 @@ async fn get_speech_settings() -> Result<SpeechSettings, String> {
 /// Persist speech provider, model, language, voice, and speed preferences.
 #[tauri::command]
 async fn set_speech_settings(
-    backend: String,
-    model: String,
-    language: String,
-    tts_backend: String,
-    voice_id: String,
-    voice_speed: f64,
+    backend: Option<String>,
+    model: Option<String>,
+    language: Option<String>,
+    tts_backend: Option<String>,
+    voice_id: Option<String>,
+    voice_speed: Option<f64>,
 ) -> Result<(), String> {
-    let settings = SpeechSettings {
+    let path = user_config_path();
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(format!("Failed to read config.toml: {}", err)),
+    };
+    let settings = merge_speech_settings(
+        speech_settings_from_toml(&existing)?,
         backend,
         model,
         language,
         tts_backend,
         voice_id,
         voice_speed,
-    };
-    validate_speech_settings(&settings)?;
-
-    let path = user_config_path();
+    )?;
+    let updated = upsert_speech_settings(&existing, &settings)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("Failed to create config directory: {}", err))?;
     }
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(contents) => contents,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(format!("Failed to read config.toml: {}", err)),
-    };
-    let updated = upsert_speech_settings(&existing, &settings)?;
     std::fs::write(&path, updated).map_err(|err| format!("Failed to write config.toml: {}", err))
 }
 
@@ -3047,8 +3046,8 @@ fn validate_speech_settings(settings: &SpeechSettings) -> Result<(), String> {
     if !["tiny", "base", "small", "medium", "large-v3"].contains(&settings.model.as_str()) {
         return Err("Unsupported speech recognition model.".into());
     }
-    if !["", "de", "en", "es", "fr", "it", "ja", "zh"].contains(&settings.language.as_str()) {
-        return Err("Unsupported speech language.".into());
+    if settings.language.len() > 32 {
+        return Err("Speech language must be 32 characters or fewer.".into());
     }
     if !["kokoro", "openai_tts", "cartesia", "elevenlabs"].contains(&settings.tts_backend.as_str())
     {
@@ -3061,6 +3060,27 @@ fn validate_speech_settings(settings: &SpeechSettings) -> Result<(), String> {
         return Err("Voice speed must be between 0.5 and 2.0.".into());
     }
     Ok(())
+}
+
+fn merge_speech_settings(
+    current: SpeechSettings,
+    backend: Option<String>,
+    model: Option<String>,
+    language: Option<String>,
+    tts_backend: Option<String>,
+    voice_id: Option<String>,
+    voice_speed: Option<f64>,
+) -> Result<SpeechSettings, String> {
+    let settings = SpeechSettings {
+        backend: backend.unwrap_or(current.backend),
+        model: model.unwrap_or(current.model),
+        language: language.unwrap_or(current.language),
+        tts_backend: tts_backend.unwrap_or(current.tts_backend),
+        voice_id: voice_id.unwrap_or(current.voice_id),
+        voice_speed: voice_speed.unwrap_or(current.voice_speed),
+    };
+    validate_speech_settings(&settings)?;
+    Ok(settings)
 }
 
 fn upsert_speech_settings(existing: &str, settings: &SpeechSettings) -> Result<String, String> {
@@ -3684,7 +3704,7 @@ mod tests {
         boot_plan, default_local_model, discard_pending_inference_setup_at,
         format_extension_import_failure, format_missing_rust_toolchain, format_port_unavailable,
         format_uv_sync_failure, format_uv_sync_spawn_error, managed_cloud_key_names,
-        matching_installed_model, model_names_match, normalize_host,
+        matching_installed_model, merge_speech_settings, model_names_match, normalize_host,
         parse_configured_inference_config, parse_ollama_model_names,
         persist_confirmed_inference_config_at, preferred_installed_model,
         project_root_near_executable, reload_cloud_keys_for_owned_backend_at,
@@ -3728,6 +3748,33 @@ mod tests {
         assert_eq!(loaded.voice_id, "voice-id");
         assert_eq!(loaded.voice_speed, 1.1);
         assert!(updated.contains("default_model = \"keep-me\""));
+    }
+
+    #[test]
+    fn speech_settings_patch_preserves_legacy_language_and_speed() {
+        let current = SpeechSettings {
+            language: "hi".into(),
+            voice_speed: 1.5,
+            ..SpeechSettings::default()
+        };
+        let unchanged =
+            merge_speech_settings(current, None, None, None, None, None, None).unwrap();
+
+        assert_eq!(unchanged.language, "hi");
+        assert_eq!(unchanged.voice_speed, 1.5);
+
+        let updated = merge_speech_settings(
+            unchanged,
+            None,
+            None,
+            Some("pt-BR".into()),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(updated.language, "pt-BR");
+        assert_eq!(updated.voice_speed, 1.5);
     }
 
     #[test]

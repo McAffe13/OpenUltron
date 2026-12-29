@@ -460,10 +460,24 @@ export async function fetchSpeechHealth(): Promise<SpeechHealth> {
 export interface SpeechSettings {
   backend: 'auto' | 'faster-whisper' | 'openai' | 'deepgram';
   model: 'tiny' | 'base' | 'small' | 'medium' | 'large-v3';
-  language: '' | 'de' | 'en' | 'es' | 'fr' | 'it' | 'ja' | 'zh';
+  language: string;
   tts_backend: 'kokoro' | 'openai_tts' | 'cartesia' | 'elevenlabs';
   voice_id: string;
   voice_speed: number;
+}
+
+export function changedSpeechSettings(
+  current: SpeechSettings,
+  original: SpeechSettings,
+): Partial<SpeechSettings> {
+  const changed: Partial<SpeechSettings> = {};
+  if (current.backend !== original.backend) changed.backend = current.backend;
+  if (current.model !== original.model) changed.model = current.model;
+  if (current.language !== original.language) changed.language = current.language;
+  if (current.tts_backend !== original.tts_backend) changed.tts_backend = current.tts_backend;
+  if (current.voice_id !== original.voice_id) changed.voice_id = current.voice_id;
+  if (current.voice_speed !== original.voice_speed) changed.voice_speed = current.voice_speed;
+  return changed;
 }
 
 export const DEFAULT_SPEECH_SETTINGS: SpeechSettings = {
@@ -489,18 +503,18 @@ export async function getSpeechSettings(): Promise<SpeechSettings> {
   return res.json();
 }
 
-export async function setSpeechSettings(settings: SpeechSettings): Promise<void> {
+export async function setSpeechSettings(settings: Partial<SpeechSettings>): Promise<void> {
   if (isTauri()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
-      await invoke<void>('set_speech_settings', {
-        backend: settings.backend,
-        model: settings.model,
-        language: settings.language,
-        ttsBackend: settings.tts_backend,
-        voiceId: settings.voice_id,
-        voiceSpeed: settings.voice_speed,
-      });
+      const args: Record<string, unknown> = {};
+      if (settings.backend !== undefined) args.backend = settings.backend;
+      if (settings.model !== undefined) args.model = settings.model;
+      if (settings.language !== undefined) args.language = settings.language;
+      if (settings.tts_backend !== undefined) args.ttsBackend = settings.tts_backend;
+      if (settings.voice_id !== undefined) args.voiceId = settings.voice_id;
+      if (settings.voice_speed !== undefined) args.voiceSpeed = settings.voice_speed;
+      await invoke<void>('set_speech_settings', args);
     } catch (e: any) {
       throw new Error(e?.message ?? e ?? 'Failed to save speech settings');
     }

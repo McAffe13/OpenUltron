@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  changedSpeechSettings,
   DEFAULT_SPEECH_SETTINGS,
   getElevenLabsCatalog,
   getElevenLabsKeyStatus,
@@ -26,6 +27,7 @@ export function SpeechSettingsPanel({
   onElevenLabsModelChange,
 }: Props) {
   const [speech, setSpeech] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
+  const originalSpeech = useRef<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
   const [key, setKey] = useState('');
   const [keyConfigured, setKeyConfigured] = useState(false);
   const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof getElevenLabsCatalog>> | null>(null);
@@ -37,6 +39,7 @@ export function SpeechSettingsPanel({
     Promise.all([getSpeechSettings(), getElevenLabsKeyStatus()])
       .then(([settings, configured]) => {
         if (!active) return;
+        originalSpeech.current = settings;
         setSpeech(settings);
         setKeyConfigured(configured);
       })
@@ -55,7 +58,8 @@ export function SpeechSettingsPanel({
     setBusy(true);
     setMessage('');
     try {
-      await setSpeechSettings(speech);
+      await setSpeechSettings(changedSpeechSettings(speech, originalSpeech.current));
+      originalSpeech.current = speech;
       setMessage('Speech settings saved.');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
@@ -112,6 +116,15 @@ export function SpeechSettingsPanel({
           <option value="deepgram">Deepgram</option>
         </select>
       </label>
+      {speech.backend === 'auto' && (
+        <small>Automatic may send your voice audio to a configured cloud provider if local transcription is unavailable.</small>
+      )}
+      {speech.backend === 'openai' && (
+        <small>Your voice audio is sent to OpenAI for transcription.</small>
+      )}
+      {speech.backend === 'deepgram' && (
+        <small>Your voice audio is sent to Deepgram for transcription.</small>
+      )}
       <label>
         Whisper model
         <select

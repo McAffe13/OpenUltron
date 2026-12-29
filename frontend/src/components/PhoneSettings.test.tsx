@@ -71,6 +71,12 @@ it('shows model choices and the ElevenLabs connection on the Ultron voice page',
   expect(voice).toContain('ElevenLabs API key');
   expect(voice).toContain('ElevenLabs model');
   expect(voice).toContain('Test connection and load voices');
+  expect(voice).toContain('Reply text is sent to ElevenLabs to generate speech.');
+});
+
+it('only shows PC speech settings when the phone is linked', () => {
+  expect(html('voice')).not.toContain('Speech models');
+  expect(html('voice', { linked: true })).toContain('Speech models');
 });
 
 it('goes back one page at a time', () => {

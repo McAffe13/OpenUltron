@@ -22,7 +22,9 @@ import { useAppStore, type ThemeMode } from '../lib/store';
 import { authHeaders } from '../lib/api';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
+  changedSpeechSettings,
   checkHealth,
+  DEFAULT_SPEECH_SETTINGS,
   fetchSpeechHealth,
   fetchTtsHealth,
   getMemoryStats,
@@ -377,14 +379,8 @@ export function SettingsPage() {
   const [customEngine, setCustomEngine] = useState('lmstudio');
   const [customKey, setCustomKey] = useState('');
   const [srcMsg, setSrcMsg] = useState('');
-  const [speechSettings, setSpeechSettingsState] = useState<SpeechSettings>({
-    backend: 'auto',
-    model: 'base',
-    language: '',
-    tts_backend: 'kokoro',
-    voice_id: 'bm_george',
-    voice_speed: 1,
-  });
+  const [speechSettings, setSpeechSettingsState] = useState<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
+  const originalSpeechSettings = useRef<SpeechSettings>(DEFAULT_SPEECH_SETTINGS);
   const [speechMsg, setSpeechMsg] = useState('');
 
   useEffect(() => {
@@ -395,7 +391,10 @@ export function SettingsPage() {
       if (s.engine) setCustomEngine(s.engine);
     }).catch(() => {});
     getSpeechSettings()
-      .then(setSpeechSettingsState)
+      .then((settings) => {
+        originalSpeechSettings.current = settings;
+        setSpeechSettingsState(settings);
+      })
       .catch((e) => setSpeechMsg(e?.message ?? 'Could not load speech settings.'));
   }, []);
 
@@ -414,7 +413,10 @@ export function SettingsPage() {
 
   const saveSpeech = useCallback(async () => {
     try {
-      await setSpeechSettings(speechSettings);
+      await setSpeechSettings(
+        changedSpeechSettings(speechSettings, originalSpeechSettings.current),
+      );
+      originalSpeechSettings.current = speechSettings;
       setSpeechMsg('Saved. Restart OpenUltron to apply.');
     } catch (e: any) {
       setSpeechMsg(e?.message ?? 'Failed to save speech settings.');
@@ -954,7 +956,18 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label="Recognition provider" description="Automatic prefers local Whisper, then configured cloud providers">
+            <SettingRow
+              label="Recognition provider"
+              description={
+                speechSettings.backend === 'openai'
+                  ? 'Your voice audio is sent to OpenAI for transcription.'
+                  : speechSettings.backend === 'deepgram'
+                    ? 'Your voice audio is sent to Deepgram for transcription.'
+                    : speechSettings.backend === 'auto'
+                      ? 'Automatic prefers local Whisper, but may send your voice audio to configured cloud providers.'
+                      : 'Your voice audio stays on this PC for local transcription.'
+              }
+            >
               <select
                 value={speechSettings.backend}
                 onChange={(e) => { setSpeechSettingsState((s) => ({ ...s, backend: e.target.value as SpeechSettings['backend'] })); setSpeechMsg(''); }}
@@ -992,6 +1005,9 @@ export function SettingsPage() {
                 style={{ background: 'var(--color-bg-secondary)', color: 'var(--color-text)', border: '1px solid var(--color-border)' }}
               >
                 <option value="">Automatic detection</option>
+                {speechSettings.language
+                  && !['de', 'en', 'es', 'fr', 'it', 'ja', 'zh'].includes(speechSettings.language)
+                  && <option value={speechSettings.language}>{speechSettings.language} (current)</option>}
                 <option value="de">German</option>
                 <option value="en">English</option>
                 <option value="es">Spanish</option>
@@ -1001,7 +1017,14 @@ export function SettingsPage() {
                 <option value="zh">Chinese</option>
               </select>
             </SettingRow>
-            <SettingRow label="Speech synthesis provider" description="Choose the voice backend for spoken replies">
+            <SettingRow
+              label="Speech synthesis provider"
+              description={
+                speechSettings.tts_backend === 'kokoro'
+                  ? 'Speech is synthesized locally on this PC.'
+                  : `Reply text is sent to ${speechSettings.tts_backend === 'openai_tts' ? 'OpenAI' : speechSettings.tts_backend === 'elevenlabs' ? 'ElevenLabs' : 'Cartesia'} to generate speech.`
+              }
+            >
               <select
                 value={speechSettings.tts_backend}
                 onChange={(e) => {

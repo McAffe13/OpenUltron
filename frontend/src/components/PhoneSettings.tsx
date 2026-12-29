@@ -179,6 +179,9 @@ export function PhoneSettings(p: Props) {
                 </select>
               </label>
             )}
+            {p.linked && s.engine === 'elevenlabs' && (
+              <small>Reply text is sent to ElevenLabs to generate speech.</small>
+            )}
             {!p.linked && !web ? (
               <Pick name="Voice" now={male ? 'bm_george' : 'bf_emma'} from={[['bm_george', 'Male'], ['bf_emma', 'Female']]} onPick={(v) => update({ kokoroVoice: v })} />
             ) : s.engine === 'browser' ? (
@@ -197,13 +200,15 @@ export function PhoneSettings(p: Props) {
                 </select>
               </label>
             )}
-            <SpeechSettingsPanel
-              engine={s.engine}
-              elevenLabsVoiceId={s.elevenLabsVoiceId}
-              onElevenLabsVoiceIdChange={(elevenLabsVoiceId) => update({ elevenLabsVoiceId })}
-              elevenLabsModel={s.elevenLabsModel}
-              onElevenLabsModelChange={(elevenLabsModel) => update({ elevenLabsModel })}
-            />
+            {p.linked && (
+              <SpeechSettingsPanel
+                engine={s.engine}
+                elevenLabsVoiceId={s.elevenLabsVoiceId}
+                onElevenLabsVoiceIdChange={(elevenLabsVoiceId) => update({ elevenLabsVoiceId })}
+                elevenLabsModel={s.elevenLabsModel}
+                onElevenLabsModelChange={(elevenLabsModel) => update({ elevenLabsModel })}
+              />
+            )}
             <label>
               <span>Speaking speed <output>{s.rate.toFixed(2)}×</output></span>
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
