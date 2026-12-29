@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { errorText, saveQr } from '../lib/brain';
 import { onNativePhone, onPhone } from '../lib/phone';
+import { useDialogFocus } from '../lib/useDialogFocus';
 
 // Tips: UPI in India, USDT (ERC-20) everywhere else. No link that opens a UPI app: PhonePe declines payments to a person that start from one.
 const UPI = 'openultron@ybl';
@@ -53,6 +54,7 @@ export function SupportBill({ title, onClose, foot, children }: { title?: string
   const [said, setSaid] = useState('');
   const way = WAYS[by];
   const [turn, setTurn] = useState(0);
+  const dialog = useDialogFocus<HTMLElement>(true);
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion:reduce)').matches) return;
     const id = window.setInterval(() => setTurn((t) => t + 1), 1800);
@@ -61,7 +63,7 @@ export function SupportBill({ title, onClose, foot, children }: { title?: string
   const treat = way.treats[turn % way.treats.length];
   return (
     <div className="jv-scrim jv-tour-scrim" onClick={onClose}>
-      <section className={`jv-panel jv-bill ${foot ? 'jv-bill-footed' : ''}`} role="dialog" aria-modal="true" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
+      <section ref={dialog} tabIndex={-1} className={`jv-panel jv-bill ${foot ? 'jv-bill-footed' : ''}`} role="dialog" aria-modal="true" aria-label="Support Ultron" onClick={(e) => e.stopPropagation()}>
         <button className="jv-icon jv-bill-x" onClick={onClose} aria-label="Close" autoFocus>
           <X size={18} />
         </button>
