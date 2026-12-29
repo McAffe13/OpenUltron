@@ -944,13 +944,10 @@ def _picture(win: Any) -> tuple[Any, tuple[int, int, int, int]] | None:
         min(r.bottom, y + height),
     )
     # the picture is of the screen: if another app covers it, we'd read and click that
-    hwnd = win.NativeWindowHandle
-    already_front = getattr(_user32, "GetForegroundWindow", lambda: 0)() == hwnd
-    if not focus(hwnd) or box[2] <= box[0] or box[3] <= box[1]:
+    if not focus(win.NativeWindowHandle) or box[2] <= box[0] or box[3] <= box[1]:
         return None
     CURSOR["hidden"] = True  # Pilot's cursor must not be in the picture
-    if not already_front:
-        time.sleep(0.3)
+    time.sleep(0.3)
     try:
         return ImageGrab.grab(bbox=box, all_screens=True).convert("RGB"), box
     finally:
