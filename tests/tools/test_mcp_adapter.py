@@ -218,8 +218,6 @@ class TestMCPAdapterRoundTrip:
         )
         assert by_name["notes__lookup"].execute().success
         assert transport.calls[-1].params["name"] == "lookup"
-        resource_result = by_name["notes__read_resource"].execute(
-            uri="memory://notes"
-        )
+        resource_result = by_name["notes__read_resource"].execute(uri="memory://notes")
         assert resource_result.content == "remembered"
         assert by_name["notes__get_prompt"].execute(name="summarize").content == "Brief"

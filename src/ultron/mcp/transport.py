@@ -446,8 +446,7 @@ class SSETransport(MCPTransport):
             self.close()
             detail = f": {error}" if error else ""
             raise RuntimeError(
-                f"Timed out waiting for MCP SSE endpoint at "
-                f"{self._safe_url()}{detail}"
+                f"Timed out waiting for MCP SSE endpoint at {self._safe_url()}{detail}"
             )
 
     def _safe_url(self) -> str:
