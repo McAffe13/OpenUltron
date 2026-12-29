@@ -3,7 +3,7 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
-import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
+import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, type ChatLine, type Chats } from '../lib/chats';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { awake, giveUp, playOut } from '../lib/awake';
@@ -30,14 +30,16 @@ import { Tip } from '../components/Tip';
 import { answer, cloudNames, errorText, forgetPcKeys, gemmaState, openKeyPage, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
+import { dropReply, noticeCommand, replyWaits } from '../lib/notices';
 import { routineCommand } from '../lib/routines';
 import { fly, pilotState, whenPilotReady } from '../lib/pilot';
 import { lessons, parseTask, runTask } from '../lib/teach';
 import { facts, HANDS_NOTE, HANDS_SAID, memoryCommand, memoryNote, recitesHands } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
-import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
+import { OrbParams, PARAM_INDEX, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
+import { useDialogFocus } from '../lib/useDialogFocus';
 import type { ErrorReportInput } from '../lib/errorReport';
 
 /**
@@ -126,7 +128,7 @@ const DEFAULTS: Settings = {
   orb: 'neural',
 };
 
-const LOCAL_MODEL = 'qwen3.5:2b';
+const LOCAL_MODEL = 'qwen3.5:2b'; // "Local only" in the settings; localModel() has the real name
 const ONSET_MS = 120;
 const MAX_UTTERANCE_MS = 20000;
 const DRAFT_MS = 300; // this quiet: start writing the sentence down
@@ -313,6 +315,8 @@ export function UltronPage() {
   const [support, setSupport] = useState(false);
   const openSupport = () => setSupport(true);
   const closeSupport = () => (tipShown(), setSupport(false));
+  const closeSupportRef = useRef(closeSupport);
+  closeSupportRef.current = closeSupport;
   const voiceSetupSeen = useRef(-1); // -1: not polled yet
   // Vision mode: the webcam fills the screen and each question carries one frame.
   const [vision, setVision] = useState(false);
@@ -365,6 +369,8 @@ export function UltronPage() {
   }, []);
   type Action = { ts: number; channel: string; tool: string; args: string; result: string };
   const [actions, setActions] = useState<Action[] | null>(null);
+  const actionsDialog = useDialogFocus(!!actions);
+  const settingsDialog = useDialogFocus(showSettings && !onPhone());
   const openActions = useCallback(() => {
     setActions([]);
     fetch(hub() + '/v1/ultron/actions?limit=150', { headers: authHeaders() })
@@ -1094,9 +1100,11 @@ export function UltronPage() {
         abortRef.current = null;
         return go('idle');
       }
+      // Your notifications; also the yes or no to a reply, so before anything else.
+      const noticed = onNativePhone() && !visionRef.current ? await noticeCommand(text, isSynced()) : null;
       // A task you taught comes first: its name may read like a command ("open YouTube and…").
-      const known = onNativePhone() ? await lessons() : [];
-      const task = onNativePhone() ? parseTask(text, known.map((l) => l.name)) : null;
+      const known = onNativePhone() && !noticed ? await lessons() : [];
+      const task = onNativePhone() && !noticed ? parseTask(text, known.map((l) => l.name)) : null;
       if (task && (task.do === 'learn' || task.do === 'replay')) {
         const state = await pilotState();
         if (state !== 'ready') {
@@ -1105,11 +1113,12 @@ export function UltronPage() {
           return go('idle');
         }
       }
-      const newLook = onNativePhone() && !task ? lookCommand(text) : null;
+      const newLook = onNativePhone() && !task && !noticed ? lookCommand(text) : null;
       if (newLook) setLook(newLook);
-      const routine = onNativePhone() && !task && !newLook ? await routineCommand(text, () => runId === runIdRef.current) : null;
-      const command = onNativePhone() && !task && !newLook && !routine ? parseCommand(text, isSynced()) : null;
+      const routine = onNativePhone() && !task && !newLook && !noticed ? await routineCommand(text, () => runId === runIdRef.current) : null;
+      const command = onNativePhone() && !task && !newLook && !noticed && !routine ? parseCommand(text, isSynced()) : null;
       const did =
+        noticed ||
         (task && (await runTask(task, known, abort.signal))) ||
         (newLook && LOOK_SAID[newLook]) ||
         routine ||
@@ -1352,7 +1361,8 @@ export function UltronPage() {
       }
       for (const [url, req, headers] of full || emptyResponse ? [] : routes) {
         try {
-          for await (const { delta } of streamTokens(url, req, abort.signal, headers)) feed(delta);
+          const local = 'model' in req && req.model === LOCAL_MODEL ? { model: await localModel(LOCAL_MODEL) } : {};
+          for await (const { delta } of streamTokens(url, { ...req, ...local }, abort.signal, headers)) feed(delta);
           break;
         } catch (e) {
           if (runId !== runIdRef.current) return;
@@ -1503,7 +1513,10 @@ export function UltronPage() {
         interrupt();
       }
       // "stop" / "wait" just silences Ultron (already done above); no reply.
-      if (STOP_WORDS.test(said)) return resume();
+      if (STOP_WORDS.test(said)) {
+        dropReply();
+        return resume();
+      }
       const ignore = (why: string) => {
         if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
         resume();
@@ -1652,6 +1665,7 @@ export function UltronPage() {
   const showChat = (change: () => Chats) => {
     const busy = phaseRef.current === 'thinking' || phaseRef.current === 'speaking';
     interrupt();
+    dropReply(); // a yes belongs to the chat that asked
     if (keepChats(change)) {
       const show = (lines: ChatLine[]) => {
         setLog(asLog(lines));
@@ -1702,16 +1716,24 @@ export function UltronPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, select, .jv-tools, .jv-toolbtn');
-      if (e.code === 'Space' && !typing) {
+      const el = e.target as HTMLElement | null;
+      const typing = el?.closest?.('input, textarea, select, [contenteditable], .jv-tools, .jv-toolbtn');
+      // Space on a focused button, link or switch presses that control, as everywhere else.
+      const control = el?.closest?.('button, a, summary, [role=button], [role=switch], [role=dialog], [tabindex]');
+      if (e.code === 'Space' && !typing && !control) {
         e.preventDefault();
         onCore();
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !e.defaultPrevented) {
+        // Escape closes the innermost thing first; it leaves the HUD only from the HUD itself.
         if (toolsOpen) {
           setToolMenu(false);
           if (draft.startsWith('/')) setDraft('');
+          document.querySelector<HTMLElement>('.jv-toolbtn')?.focus();
         } else if (showSettings) setShowSettings(false);
         else if (actions) setActions(null);
+        else if (support) closeSupportRef.current();
+        else if (typing) el?.blur();
+        else if (document.querySelector('.jv [role=dialog], .jv [aria-modal=true]')) return; // the tour or an update sheet handles its own
         else {
           shutdown();
           navigate('/');
@@ -1720,7 +1742,7 @@ export function UltronPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen]);
+  }, [actions, draft, navigate, onCore, showSettings, shutdown, toolsOpen, support]);
 
   useEffect(() => () => shutdown(), [shutdown]);
   // The setup's sentences start with "Ultron": don't answer them.
@@ -1773,16 +1795,23 @@ export function UltronPage() {
     }
   }, [settings.autoListen, tour, startMic]);
 
+  // The follow-up countdown is the only thing that needs a render every second; the
+  // header clock ticks in its own small component, so the whole HUD doesn't re-render.
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
-    if (!HAS_BROWSER_VOICE) return () => clearInterval(id);
+    if (awakeUntil <= Date.now()) return;
+    setNow(new Date());
+    const id = setInterval(() => {
+      setNow(new Date());
+      if (Date.now() >= awakeUntil) clearInterval(id);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [awakeUntil]);
+  useEffect(() => {
+    if (!HAS_BROWSER_VOICE) return;
     const loadVoices = () => setVoices(speechSynthesis.getVoices());
     loadVoices();
     speechSynthesis.addEventListener('voiceschanged', loadVoices);
-    return () => {
-      clearInterval(id);
-      speechSynthesis.removeEventListener('voiceschanged', loadVoices);
-    };
+    return () => speechSynthesis.removeEventListener('voiceschanged', loadVoices);
   }, []);
 
   useEffect(() => {
@@ -1803,6 +1832,9 @@ export function UltronPage() {
     let orbSince = 0;
     let lastT = 0;
     let lastPhase = '';
+    let motionT = 0; // the animation clock: 0.3x when Windows asks for reduced motion
+    let webT = 0; // the classic web's own frame time (lastT also paces the orb's frame rate)
+    const reducedQ = window.matchMedia('(prefers-reduced-motion: reduce)');
     let raf = 0;
 
     const rms = (a: AnalyserNode | null) => {
@@ -1881,10 +1913,14 @@ export function UltronPage() {
         }
         const dt = lastT ? (t - lastT) / 1000 : 0;
         lastT = t;
+        const speed = reducedQ.matches ? 0.3 : 1;
+        motionT += Math.min(0.1, dt) * speed;
+        const params = orbParams.step(state, dt);
+        if (reducedQ.matches) params[PARAM_INDEX.glitch] = 0; // no flicker or colour split
         orb.render({
-          t: t / 1000,
-          dt,
-          params: orbParams.step(state, dt),
+          t: motionT,
+          dt: dt * speed,
+          params,
           stateAge: (t - orbSince) / 1000,
           amp: tour ? tour.amp : p === 'speaking' ? lvl : 0,
           listen: tour ? tour.listen : p === 'listening' ? lvl : 0,
@@ -1906,8 +1942,11 @@ export function UltronPage() {
         lastPhase = p;
       }
       const rate = p === 'thinking' ? 0.45 : p === 'idle' ? 0.012 : 0.03 + lvl * 0.9;
-      if (Math.random() < rate) fire(mesh, 1 + Math.floor(lvl * 3), 4);
-      drawSphere(g, mesh, c, size * 0.26, t, lvl, col);
+      const speed = reducedQ.matches ? 0.3 : 1;
+      motionT += Math.min(0.1, webT ? (t - webT) / 1000 : 0) * speed;
+      webT = t;
+      if (Math.random() < rate * speed) fire(mesh, 1 + Math.floor(lvl * 3), 4);
+      drawSphere(g, mesh, c, size * 0.26, motionT * 1000, lvl, col);
     };
     raf = requestAnimationFrame(frame);
     // Animation frames stop in a background tab, which would stop voice detection
@@ -1985,6 +2024,7 @@ export function UltronPage() {
           look={look}
           vision={vision}
           pilot={flying}
+          confirm={replyWaits() && phase !== 'thinking'}
           onPilot={tapPilot}
           draft={draft}
           sheet={sheet}
@@ -2073,13 +2113,10 @@ export function UltronPage() {
               {brain.mode === 'local' ? 'Local' : brain.mode === 'cloud' ? 'Cloud' : 'Hybrid'}
             </span>
           )}
-          <div className="jv-clock" aria-label="Current time">
-            <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-            <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
-          </div>
+          <Clock />
           <Tip text="Vision mode: show Ultron anything through your webcam" side="bottom">
             <button
-              className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
+              className={`jv-icon jv-vision-btn ${vision ? 'jv-icon-on' : ''}`}
               onClick={() => setVision((v) => !v)}
               aria-label={vision ? 'Exit vision mode' : 'Vision mode'}
               aria-pressed={vision}
@@ -2126,7 +2163,11 @@ export function UltronPage() {
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
           <div className="jv-body" inert={folded.log}>
-          <div ref={logRef} className="jv-log-body" aria-live="polite">
+          {/* Screen readers hear each reply once it is finished, not every streamed word. */}
+          <p className="sr-only" aria-live="polite">
+            {phase === 'thinking' || phase === 'speaking' ? '' : [...log].reverse().find((l) => l.role === 'ultron' && l.text)?.text ?? ''}
+          </p>
+          <div ref={logRef} className="jv-log-body" tabIndex={0} aria-label="Transcript messages">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
             {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
@@ -2246,7 +2287,7 @@ export function UltronPage() {
           </div>
         </aside>
 
-        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing" aria-live="polite">
+        <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Ultron is doing">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
             <h2>Now</h2>
             <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
@@ -2390,7 +2431,7 @@ export function UltronPage() {
 
       {actions && (
         <div className="jv-scrim" onClick={() => setActions(null)}>
-          <aside className="jv-drawer jv-actions" role="dialog" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
+          <aside ref={actionsDialog} tabIndex={-1} className="jv-drawer jv-actions" role="dialog" aria-modal="true" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Activity</h2>
               <button className="jv-icon" onClick={() => setActions(null)} aria-label="Close activity log">
@@ -2480,7 +2521,7 @@ export function UltronPage() {
       )}
       {showSettings && !onPhone() && (
         <div className="jv-scrim" onClick={() => setShowSettings(false)}>
-          <aside className="jv-drawer" role="dialog" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
+          <aside ref={settingsDialog} tabIndex={-1} className="jv-drawer" role="dialog" aria-modal="true" aria-label="Ultron settings" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Settings</h2>
               <button className="jv-icon" onClick={() => setShowSettings(false)} aria-label="Close settings">
@@ -2862,6 +2903,26 @@ function uptime(s: number): string {
   return h ? `${h}h ${m}m` : m ? `${m}m ${s % 60}s` : `${s}s`;
 }
 
+/** The header clock. It ticks on its own, once a minute, so the whole HUD doesn't render every second. */
+function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let id = 0;
+    const tick = () => {
+      setNow(new Date());
+      id = window.setTimeout(tick, 60000 - (Date.now() % 60000) + 50); // on the minute
+    };
+    id = window.setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+    return () => clearTimeout(id);
+  }, []);
+  return (
+    <div className="jv-clock" aria-label="Current time">
+      <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+      <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
+    </div>
+  );
+}
+
 /** "12s ago", "4m ago" for the Now feed. */
 function ago(ts: number): string {
   const s = Math.max(0, Date.now() / 1000 - ts);
@@ -3206,15 +3267,27 @@ const CSS = `
 @keyframes jv-blink{50%{opacity:.35}}
 @keyframes jv-fade{from{opacity:0}}
 @keyframes jv-slide{from{transform:translateX(30px);opacity:0}}
+/* Narrow windows and 200-400% zoom: the stage scrolls, and the panels stack under the
+   core instead of being squeezed (the transcript went down to 8 px) or hidden. */
 @media (max-width:1023px){
-  .jv-stage{flex-direction:column;padding:0 16px;gap:8px}
-  .jv-right{display:none}
-  .jv-log{position:static;order:2;width:100%;max-height:28vh}
-  .jv-core{width:min(70vw,46vh)}
+  .jv-stage{flex-direction:column;justify-content:flex-start;align-items:stretch;padding:8px 16px 16px;gap:12px;overflow-y:auto;overscroll-behavior:contain}
+  .jv-stage>.jv-core-wrap{align-self:center;flex:none}
+  .jv-right{position:static;order:3;width:100%;overflow:visible;padding-bottom:0;flex:none}
+  .jv-log{position:static;order:2;width:100%;max-height:none;min-height:12rem;flex:none}
+  .jv-log .jv-log-body{max-height:40vh}
+  .jv-core{width:min(70vw,46vh,420px);min-width:160px}
   .jv-clock{display:none}
 }
+/* 400% zoom on a laptop is 320 px wide: keep Settings and Exit on screen. */
+@media (max-width:480px){
+  .jv-top{flex-wrap:wrap;gap:8px;padding:12px 12px 8px}
+  .jv-top-right{gap:6px;margin-left:auto}
+  .jv-top-right .jv-vision-btn{display:none}
+  .jv-brand{font-size:16px;letter-spacing:.24em}
+  .jv-bar{width:calc(100% - 16px);margin-bottom:8px}
+}
 @media (prefers-reduced-motion:reduce){
-  .jv-rings g,.jv-dots,.jv-dot{animation:none!important}
+  .jv-rings g,.jv-dots,.jv-dot,.jv-pulse,.jv-spin{animation:none!important}
   .jv-scrim,.jv-drawer{animation:none}
 }
 `;

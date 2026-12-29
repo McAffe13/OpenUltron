@@ -106,6 +106,7 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 ### 📱 On the phone
 
 - **Instant commands.** Alarms, timers, reminders, flashlight, volume, battery, music, calls, opening apps and settings pages. They need no AI key, and all but playing a new song work without internet.
+- **Your notifications, read aloud.** *"Any messages from Ravi?"*, then *"Reply to Ravi that I'm on my way."* It asks before it sends, and no AI sees them.
 - **Routines.** *"When I say movie time, volume 40, turn off the flashlight and open Netflix."* Then just say *"Movie time."*
 - **Morning brief.** *"Morning brief"* tells you the day, the weather and the news, with no AI key. Put it in a routine and just say *"Good morning."*
 - **Pilot.** It reads the buttons on the screen, then taps, scrolls and types for you. A **STOP** button stays on top. It refuses banking, payment and password apps, and never types into password boxes.
@@ -167,7 +168,7 @@ Grab a free key at **[build.nvidia.com](https://build.nvidia.com)** (starts with
 
 > **"Ultron, what's the weather?"** … then **"Ultron, pilot mode. Open Calculator and add 12 and 30."**
 
-Pilot looks at up to 8 screens per request. For a long job it stops and asks; say *"keep going"* and it carries on.
+Pilot can look at up to 20 screens per request. For longer jobs, tell it to continue.
 
 ### On your phone (Android)
 
@@ -190,7 +191,7 @@ The timers, alarms, flashlight and volume work before you add any key. Everythin
 - "What's on my screen" uses a **local** vision model; those screenshots never leave your PC.
 - Vision mode sends one webcam frame per question to a free cloud vision model. It's never saved.
 - When you ask about your mail, calendar or the web, that text goes to the model you chose, like any request.
-- Pilot's driver is a free cloud model by default; you can point `ULTRON_PILOT_MODEL` at another one. Pilot sends the AI the **names** of the buttons on screen. Only to click an icon with no name does it send one picture of that one window to a free cloud vision model, never while a password field is showing, and Ultron doesn't log the picture. That model provider's own policy applies.
+- Pilot's driver is a free cloud model by default; you can point `ULTRON_PILOT_MODEL` at another one. Pilot sends the AI the **names** of the buttons on screen. If an app draws its own interface and exposes no controls, Pilot reads visible words locally with OCR and includes them in the screen context. For an unnamed icon Windows does expose, Pilot can send one numbered screenshot to a free cloud vision model, never while a password field is showing, and Ultron doesn't log the picture. That model provider's own policy applies.
 
 **On the phone**
 
