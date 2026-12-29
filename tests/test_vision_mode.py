@@ -150,3 +150,34 @@ def test_a_failed_vision_model_is_skipped_for_a_while(monkeypatch):
     assert vision_mode.look(JPEG, "what?") == "an apple"
     assert vision_mode.look(JPEG, "what?") == "an apple"
     assert tried == ["m1"]  # the second look went straight to the local model
+
+
+def test_local_only_vision_never_sends_the_image_to_a_cloud_model(monkeypatch):
+    from ultron.server import assistant_tools, cloud_router
+
+    monkeypatch.setattr(
+        cloud_router, "_load_keys", lambda: pytest.fail("loaded cloud credentials")
+    )
+    monkeypatch.setattr(assistant_tools, "LOCAL_URL", "http://ollama.test")
+    monkeypatch.setattr(assistant_tools, "VISION_MODEL", "qwen3.5:2b")
+
+    class Local:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": '{"x":500,"y":600}'}}
+
+    def post(url, **kwargs):
+        assert url == "http://ollama.test/api/chat"
+        assert kwargs["json"]["model"] == "qwen3.5:2b"
+        assert kwargs["json"]["messages"][0]["images"]
+        return Local()
+
+    monkeypatch.setattr(vision_mode.httpx, "post", post)
+    assert (
+        vision_mode.look(
+            JPEG, "find the button", prompt="return coordinates", local_only=True
+        )
+        == '{"x":500,"y":600}'
+    )

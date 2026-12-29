@@ -178,6 +178,47 @@ def test_custom_drawn_menu_text_is_added_and_ocr_is_cached_for_same_picture(
     assert len(ocr_calls) == 1
 
 
+def test_custom_drawn_menu_text_is_added_with_only_title_bar_controls(
+    screen, monkeypatch
+):
+    from contextlib import nullcontext
+
+    monkeypatch.setitem(
+        sys.modules,
+        "uiautomation",
+        NS(UIAutomationInitializerInThread=nullcontext),
+    )
+    monkeypatch.setattr(d, "_window", lambda app: screen.win)
+    title_bar = [
+        d._El(name, "Button", 10 + index, 10, False)
+        for index, name in enumerate(("System", "Minimize", "Maximize", "Close"))
+    ]
+    monkeypatch.setattr(d, "_elements", lambda win: title_bar)
+    monkeypatch.setattr(d, "_texts", lambda win: [])
+    image = NS(size=(2, 2), tobytes=lambda: b"windowed game menu")
+    monkeypatch.setattr(d, "_picture", lambda win: (image, (0, 0, 2, 2)))
+    monkeypatch.setattr(
+        screen_text,
+        "ocr",
+        lambda img: [
+            _line("Singleplayer"),
+            _line("Multiplayer", y=40),
+            _line("Options", y=80),
+        ],
+    )
+    d._OCR_TEXT_CACHE.pop(screen.win.NativeWindowHandle, None)
+
+    result = d.run("desktop_elements", {"app": "Game"}, "")
+
+    assert result["page"]["elements"] == [
+        "#1 Button System",
+        "#2 Button Minimize",
+        "#3 Button Maximize",
+        "#4 Button Close",
+    ]
+    assert result["page"]["text"] == ["Singleplayer", "Multiplayer", "Options"]
+
+
 def test_custom_drawn_ocr_does_not_expose_a_secret_label(screen, monkeypatch):
     from contextlib import nullcontext
 

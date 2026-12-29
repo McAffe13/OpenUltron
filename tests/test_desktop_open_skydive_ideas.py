@@ -383,6 +383,24 @@ def test_the_tag_the_model_reads_maps_to_that_controls_exact_spot(monkeypatch):
     assert d._locate(win, "x") is None
 
 
+def test_windowed_game_uses_local_vision_for_a_pixel_location(monkeypatch):
+    title_bar = [
+        d._El(name, "Button", 10 + index, 10, False)
+        for index, name in enumerate(("System", "Minimize", "Maximize", "Close"))
+    ]
+    win, sent = _point_setup(monkeypatch, '{"x":500,"y":600}', title_bar)
+
+    assert d._locate(win, "Disconnect button") == (200, 180)
+    assert sent["local_only"] is True
+    assert "integer x and y coordinates" in sent["prompt"]
+
+
+def test_pixel_vision_must_return_bounded_coordinates(monkeypatch):
+    win, _ = _point_setup(monkeypatch, '{"x":1200,"y":600}', [])
+
+    assert d._locate(win, "Disconnect button") is None
+
+
 def test_pointing_sends_no_picture_of_a_password_and_risky_targets_still_ask(
     monkeypatch,
 ):

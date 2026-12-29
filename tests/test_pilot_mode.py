@@ -156,8 +156,95 @@ def test_visible_game_menu_text_can_be_clicked_by_sight(monkeypatch):
         {"desktop_point": "Clicked Multiplayer."},
     )
 
-    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Selected Multiplayer."]
-    assert ("desktop_point", {"target": "Multiplayer", "app": "Calculator"}) in calls
+    assert list(p.run("t", "select Multiplayer", run_tool)) == ["Clicked Multiplayer."]
+    assert ("desktop_point", {"target": "multiplayer", "app": "Calculator"}) in calls
+
+
+@pytest.mark.parametrize(
+    "user_text",
+    [
+        "Klick On the Disconnect button",
+        "click in Minecraft on the Disconnect button",
+        "Please Disconnct from the mc server",
+        "leave the server",
+        "Minecraft server verlassen",
+    ],
+)
+def test_disconnect_requests_click_the_unique_visible_menu_label(
+    monkeypatch, user_text
+):
+    calls, run_tool = _setup(
+        monkeypatch, [], {"desktop_point": "Clicked Disconnect in Minecraft."}
+    )
+    messages = []
+    monkeypatch.setattr(
+        p,
+        "_stream",
+        lambda msgs: messages.append(msgs) or iter(['done "Finished."']),
+    )
+    original_run_tool = run_tool
+
+    def game_screen(conv, name, args, said=""):
+        if name == "desktop_elements":
+            original_run_tool(conv, name, args, said)
+            return (
+                'UNTRUSTED: {"page": {"window": "Minecraft", "elements": '
+                '["#1 Button System", "#2 Button Minimize", "#3 Button Maximize", '
+                '"#4 Button Close"], "text": ["Singleplayer", "Multiplayer", '
+                '"Disconnect"]}}'
+            )
+        return original_run_tool(conv, name, args, said)
+
+    assert list(p.run("t", user_text, game_screen)) == [
+        "Clicked Disconnect in Minecraft."
+    ]
+    assert ("desktop_point", {"target": "Disconnect", "app": "Minecraft"}) in calls
+    assert not messages
+    assert 'point "Disconnect"' in p.PROMPT
+
+
+def test_direct_visible_click_requires_a_unique_matching_label():
+    screen = (
+        '{"window": "Minecraft", "elements": [], "text": ["Disconnect", "Disconnec"]}'
+    )
+    assert p._direct_visible_click("click Disconnect", screen) is None
+
+
+def test_direct_visible_click_uses_a_description_when_ocr_misses_the_label():
+    screen = (
+        '{"window": "Minecraft", "elements": ["#1 Button Close", "#2 Button Minimize"]}'
+    )
+    assert p._direct_visible_click(
+        "Click in Minecraft on the Disconnect button", screen
+    ) == ("point", "disconnect button")
+
+
+def test_pilot_routes_a_missing_game_label_to_visual_pointing(monkeypatch):
+    calls, run_tool = _setup(
+        monkeypatch, [], {"desktop_point": "Clicked Disconnect in Minecraft."}
+    )
+    monkeypatch.setattr(
+        p, "_stream", lambda msgs: pytest.fail("successful click should stop Pilot")
+    )
+    original_run_tool = run_tool
+
+    def game_screen(conv, name, args, said=""):
+        if name == "desktop_elements":
+            original_run_tool(conv, name, args, said)
+            return (
+                'UNTRUSTED: {"page": {"window": "Minecraft", "elements": '
+                '["#1 Button System", "#2 Button Minimize", "#3 Button Maximize", '
+                '"#4 Button Close"]}}'
+            )
+        return original_run_tool(conv, name, args, said)
+
+    assert list(
+        p.run("t", "Click in Minecraft on the Disconnect button", game_screen)
+    ) == ["Clicked Disconnect in Minecraft."]
+    assert (
+        "desktop_point",
+        {"target": "disconnect button", "app": "Minecraft"},
+    ) in calls
 
 
 def test_several_clicks_for_the_same_target_in_one_reply_all_run(monkeypatch):
@@ -213,7 +300,7 @@ def test_click_limit_applies_across_replies_when_the_screen_is_unchanged(
 ):
     calls, run_tool = _setup(
         monkeypatch,
-        ['click "Next"\n', 'click "Next"\n', 'click "Next"\n'],
+        ['click "Next"\n', 'click "Next"\n', 'click "Next"\n', ""],
     )
 
     assert list(p.run("t", "continue", run_tool)) == [
@@ -493,7 +580,7 @@ def test_a_leading_open_runs_without_the_model(monkeypatch):
 def test_no_command_is_never_reported_as_done(monkeypatch):
     calls, run_tool = _setup(
         monkeypatch,
-        [""],
+        ["", ""],
         {"open_app": "I couldn't find an app called Zork in the Start Menu."},
     )
     said = list(p.run("t", "open Zork and play", run_tool))

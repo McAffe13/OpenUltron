@@ -20,6 +20,7 @@ import queue
 import re
 import threading
 import time
+from difflib import SequenceMatcher
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -70,7 +71,12 @@ Several clicks planned together in one reply are allowed.
 Never repeat a step that already worked. done is only accepted once you have seen the
 result on the screen: after acting, just stop, and you get the new screen to check.
 Some apps and games draw their own menus, so their buttons may not be in the list.
-For visible menu text that is missing from the list, use point with the exact words.
+Match the user's intent to the closest visible menu label, even when they paraphrase
+it, use another language, or misspell it. For example, "leave the server" with
+"Disconnect" visible means point "Disconnect". Use point with the exact visible words
+when the label is missing from the controls list; click is only for listed controls.
+If you cannot find a safe match, use say to explain what you need rather than stopping
+without a command.
 
 Example. Request: add 2 and 3. Screen: Calculator, text "Display is 7".
 Your reply:
@@ -409,18 +415,126 @@ def _page_item(conv: str, text: str, run_tool, said: str) -> str:  # noqa: ANN00
 def _controls(page: str) -> list[str]:
     """The names a desktop_elements reply lists: "#3 Link notes.md" -> "notes.md", so a
     name is looked for exactly, never as a substring of some other control's text."""
-    m = re.search(r"\{.*\}", page or "", re.S)
-    try:
-        got = json.loads(m[0]) if m else None
-    except ValueError:
-        return []
-    items = got.get("elements") if isinstance(got, dict) else None
+    items = _screen_data(page).get("elements")
     out = []
     for item in items or []:
         hit = re.fullmatch(r"#\d+\s+\S+\s+(.*)", item.strip())
+        if not hit:
+            hit = re.fullmatch(r"(.*?)\s+\([^()]+\)", item.strip())
         if hit and hit[1].strip():  # the type word is not part of the name
             out.append(hit[1].strip())
     return out
+
+
+def _screen_data(screen: str) -> dict[str, Any]:
+    match = re.search(r"\{.*\}", screen or "", re.S)
+    try:
+        data = json.loads(match[0]) if match else {}
+    except ValueError:
+        return {}
+    if isinstance(data, dict) and isinstance(data.get("page"), dict):
+        data = data["page"]
+    return data if isinstance(data, dict) else {}
+
+
+def _visible_labels(screen: str) -> list[str]:
+    data = _screen_data(screen)
+    labels = _controls(screen)
+    text = data.get("text", [])
+    if isinstance(text, list):
+        control_names = {label.casefold() for label in labels}
+        labels.extend(
+            str(label).strip()
+            for label in text
+            if str(label).strip() and str(label).strip().casefold() not in control_names
+        )
+    return labels
+
+
+def _direct_visible_click(text: str, screen: str) -> tuple[str, str] | None:
+    """Resolve an explicit click request to one unambiguous, visible label."""
+    words = re.findall(r"[^\W_]+", (text or "").casefold())
+    if not words or {"and", "then", "und", "danach"}.intersection(words):
+        return None
+    click_verbs = {
+        "click",
+        "tap",
+        "press",
+        "select",
+        "choose",
+        "hit",
+        "klick",
+        "klicke",
+        "anklicken",
+        "wähle",
+        "waehle",
+        "drücke",
+        "druecke",
+    }
+    is_click_request = bool(click_verbs.intersection(words))
+    disconnect_intent = "server" in words and any(
+        word in {"leave", "exit", "quit", "verlassen", "verlass", "trennen"}
+        or SequenceMatcher(None, word, "disconnect").ratio() >= 0.82
+        for word in words
+    )
+    if not is_click_request and not disconnect_intent:
+        return None
+
+    matches = []
+    for label in _visible_labels(screen):
+        label_words = re.findall(r"[^\W_]+", label.casefold())
+        if not label_words:
+            continue
+        exact = all(word in words for word in label_words)
+        misspelled = len(label_words) == 1 and any(
+            SequenceMatcher(None, label_words[0], word).ratio() >= 0.84
+            for word in words
+        )
+        paraphrased_disconnect = label_words == ["disconnect"] and disconnect_intent
+        if exact or misspelled or paraphrased_disconnect:
+            matches.append(label)
+    if not matches:
+        if disconnect_intent:
+            return "point", "Disconnect button"
+        ignored = click_verbs | {
+            "a",
+            "an",
+            "can",
+            "could",
+            "from",
+            "in",
+            "mc",
+            "minecraft",
+            "on",
+            "each",
+            "every",
+            "all",
+            "control",
+            "element",
+            "item",
+            "menu",
+            "please",
+            "the",
+            "to",
+            "ultron",
+            "you",
+        }
+        requested_words = [word for word in words if word not in ignored]
+        meaningful = set(requested_words) - {
+            "button",
+            "control",
+            "element",
+            "item",
+            "menu",
+        }
+        if meaningful:
+            requested = " ".join(requested_words)
+            return "point", requested
+    if len(matches) != 1:
+        return None
+    label = matches[0]
+    controls = {control.casefold() for control in _controls(screen)}
+    return ("click", label) if label.casefold() in controls else ("point", label)
 
 
 def _named_on_page(conv: str, name: str, run_tool) -> bool:  # noqa: ANN001
@@ -565,6 +679,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
     done_lines: list[str] = []
     click_attempts: dict[str, int] = {}
     previous_screen = ""
+    direct_click_used = False
     opened = ""  # an app Pilot just opened: read that window, not whatever is in front
     linger = 2.5  # how long the cursor's last chip stays
 
@@ -624,6 +739,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 yield finish(result, "done")
                 return
             opened = _opened_name(first[1]) if ok else ""
+        retry_hint_for_screen = False
         for _ in range(ROUNDS):
             _status("looking")
             _cursor(state="thinking", verb="", label="looking", typed="")
@@ -634,18 +750,42 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
             # Act in the window just read, even if another one jumps in front meanwhile.
             m = _WINDOW.search(screen)
             app = json.loads(f'"{m[1]}"') if m else ""
+            retry_hint = (
+                "\n\nYour previous reply had no valid Pilot command. "
+                "Re-read the request "
+                "and screen, then reply with a command. For a visible drawn menu label "
+                'that matches the intent, use point "exact visible words".'
+                if retry_hint_for_screen
+                else ""
+            )
             msgs = [
                 {"role": "system", "content": PROMPT},
                 {
                     "role": "user",
                     "content": f"Request: {said}\n\nDone so far:\n"
                     + ("\n".join(done_lines[-12:]) or "(nothing yet)")
-                    + f"\n\nScreen now:\n{screen}",
+                    + f"\n\nScreen now:\n{screen}"
+                    + retry_hint,
                 },
             ]
             acted = False
             reply_clicks: dict[str, int] = {}
-            for line in _lines(_until_stopped(_stream(msgs), stop)):
+            direct = (
+                _direct_visible_click(said, screen) if not direct_click_used else None
+            )
+            direct_action_this_round = direct is not None
+            if direct:
+                direct_click_used = True
+                action, target = direct
+                command = (
+                    f'{action} "{target}"\n'
+                    if action == "point"
+                    else f'click "{target}"\n'
+                )
+                chunks = iter([command])
+            else:
+                chunks = _stream(msgs)
+            for line in _lines(_until_stopped(chunks, stop)):
                 step = parse(line)
                 if step is None:
                     continue
@@ -684,6 +824,7 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                     reply_clicks[key] = reply_clicks.get(key, 0) + 1
                 _status(line.strip()[:60])
                 STATE["step"] += 1
+                retry_hint_for_screen = False
                 _cursor(
                     state="flying",
                     verb=cmd,
@@ -704,6 +845,9 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                         "waiting for your yes",
                     )
                     return
+                if direct_action_this_round and result.startswith("Clicked"):
+                    yield finish(result, "done")
+                    return
                 if cmd in _CHANGES:
                     opened = _opened_name(a["text"])
                     break  # look at the new screen before going on
@@ -713,6 +857,9 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
                 yield finish(stop.why, "stopped")
                 return
             if not acted:  # the model wrote no command: say so, never a bare "Done."
+                if not retry_hint_for_screen:
+                    retry_hint_for_screen = True
+                    continue
                 last = done_lines[-1].split(" -> ", 1)[-1] if done_lines else ""
                 failed = re.match(r"I couldn't|I can't|That isn't", last)
                 yield finish(
