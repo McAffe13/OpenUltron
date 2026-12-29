@@ -523,7 +523,7 @@ class SystemBuilder:
                                 t
                                 for t in external_tools
                                 if t.spec.name in tool_names
-                                or getattr(t, "remote_name", t.spec.name) in tool_names
+                                or getattr(t, "remote_name", None) in tool_names
                             ]
                         tools.extend(external_tools)
                     except Exception as exc:
@@ -739,13 +739,15 @@ class SystemBuilder:
             discovered = [
                 t
                 for t in discovered
-                if getattr(t, "remote_name", t.spec.name) in include_tools
+                if t.spec.name in include_tools
+                or getattr(t, "remote_name", None) in include_tools
             ]
         if exclude_tools:
             discovered = [
                 t
                 for t in discovered
-                if getattr(t, "remote_name", t.spec.name) not in exclude_tools
+                if t.spec.name not in exclude_tools
+                and getattr(t, "remote_name", None) not in exclude_tools
             ]
 
         logger.info(

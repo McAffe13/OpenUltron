@@ -557,7 +557,9 @@ class SSETransport(MCPTransport):
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     detail = f": {self._listener_error}" if self._listener_error else ""
-                    raise RuntimeError(f"Timed out waiting for MCP SSE endpoint{detail}")
+                    raise RuntimeError(
+                        f"Timed out waiting for MCP SSE endpoint{detail}"
+                    )
                 self._condition.wait(timeout=remaining)
             if self._closed.is_set():
                 raise RuntimeError("MCP SSE transport is closed")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ultron.mcp.client import MCPClient
+from ultron.mcp.protocol import MCPResponse
 from ultron.mcp.server import MCPServer
 from ultron.mcp.transport import InProcessTransport
 from ultron.tools._stubs import ToolSpec
@@ -156,3 +157,69 @@ class TestMCPAdapterRoundTrip:
         provider = MCPToolProvider(client)
         tools = provider.discover()
         assert tools == []
+
+    def test_server_resources_and_prompts_are_agent_tools(self):
+        class _ResourcePromptServer:
+            def __init__(self):
+                self.calls = []
+
+            def send(self, request):
+                self.calls.append(request)
+                results = {
+                    "initialize": {
+                        "capabilities": {"tools": {}, "resources": {}, "prompts": {}}
+                    },
+                    "tools/list": {
+                        "tools": [
+                            {
+                                "name": "lookup",
+                                "description": "Look up a value",
+                                "inputSchema": {"type": "object", "properties": {}},
+                            }
+                        ]
+                    },
+                    "resources/list": {
+                        "resources": [{"uri": "memory://notes", "name": "notes"}]
+                    },
+                    "resources/templates/list": {"resourceTemplates": []},
+                    "prompts/list": {"prompts": [{"name": "summarize"}]},
+                    "resources/read": {
+                        "contents": [{"uri": "memory://notes", "text": "remembered"}]
+                    },
+                    "prompts/get": {
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": {"type": "text", "text": "Brief"},
+                            }
+                        ]
+                    },
+                    "tools/call": {
+                        "content": [{"type": "text", "text": "found"}],
+                        "isError": False,
+                    },
+                }
+                return MCPResponse(result=results[request.method], id=request.id)
+
+            def send_notification(self, request):
+                return None
+
+            def close(self):
+                return None
+
+        transport = _ResourcePromptServer()
+        client = MCPClient(transport)
+        client.initialize()
+        tools = MCPToolProvider(client).discover(server_name="notes")
+        by_name = {tool.spec.name: tool for tool in tools}
+
+        assert {"notes__lookup", "notes__read_resource", "notes__get_prompt"} <= set(
+            by_name
+        )
+        assert by_name["notes__lookup"].execute().success
+        assert transport.calls[-1].params["name"] == "lookup"
+        resource_result = by_name["notes__read_resource"].execute(
+            uri="memory://notes"
+        )
+        assert resource_result.content == "remembered"
+        assert by_name["notes__get_prompt"].execute(name="summarize").content == "Brief"

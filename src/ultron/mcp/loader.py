@@ -40,7 +40,10 @@ def create_mcp_transport(server_cfg: Mapping[str, Any]) -> Any:
     headers = server_cfg.get("headers")
     if headers is not None and (
         not isinstance(headers, Mapping)
-        or any(not isinstance(key, str) or not isinstance(value, str) for key, value in headers.items())
+        or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in headers.items()
+        )
     ):
         raise ValueError("MCP server headers must be a string-to-string object")
 
@@ -62,7 +65,9 @@ def create_mcp_transport(server_cfg: Mapping[str, Any]) -> Any:
         kwargs: dict[str, Any] = {"url": str(url), "token": token}
         if headers:
             kwargs["headers"] = dict(headers)
-        transport_cls = SSETransport if transport_name == "sse" else StreamableHTTPTransport
+        transport_cls = (
+            SSETransport if transport_name == "sse" else StreamableHTTPTransport
+        )
         return transport_cls(**kwargs)
 
     if transport_name == "stdio":
@@ -127,7 +132,6 @@ def load_mcp_tools_from_config(
     # cheaply from CLI startup paths without dragging in the heavy MCP
     # client stack until something actually wants to discover tools.
     from ultron.mcp.client import MCPClient
-    from ultron.mcp.transport import StdioTransport, StreamableHTTPTransport
     from ultron.tools.mcp_adapter import MCPToolProvider
 
     tools: list["BaseTool"] = []
@@ -174,20 +178,22 @@ def load_mcp_tools_from_config(
                 discovered = [
                     t
                     for t in discovered
-                    if getattr(t, "remote_name", t.spec.name) in include_tools
+                    if t.spec.name in include_tools
+                    or getattr(t, "remote_name", None) in include_tools
                 ]
             if exclude_tools:
                 discovered = [
                     t
                     for t in discovered
-                    if getattr(t, "remote_name", t.spec.name) not in exclude_tools
+                    if t.spec.name not in exclude_tools
+                    and getattr(t, "remote_name", None) not in exclude_tools
                 ]
             if allowed_names:
                 discovered = [
                     t
                     for t in discovered
                     if t.spec.name in allowed_names
-                    or getattr(t, "remote_name", t.spec.name) in allowed_names
+                    or getattr(t, "remote_name", None) in allowed_names
                 ]
 
             tools.extend(discovered)

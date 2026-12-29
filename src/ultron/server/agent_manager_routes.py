@@ -744,13 +744,15 @@ def _get_mcp_tools_locked(
                 discovered = [
                     t
                     for t in discovered
-                    if getattr(t, "remote_name", t.spec.name) in include_tools
+                    if t.spec.name in include_tools
+                    or getattr(t, "remote_name", None) in include_tools
                 ]
             if exclude_tools:
                 discovered = [
                     t
                     for t in discovered
-                    if getattr(t, "remote_name", t.spec.name) not in exclude_tools
+                    if t.spec.name not in exclude_tools
+                    and getattr(t, "remote_name", None) not in exclude_tools
                 ]
 
             staged: list[tuple[Any, Any]] = []

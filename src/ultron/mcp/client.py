@@ -128,14 +128,18 @@ class MCPClient:
                 raise RuntimeError(f"MCP {method} response must be an object")
             page = result.get(key, [])
             if not isinstance(page, list):
-                raise RuntimeError(f"MCP {method} response field '{key}' must be a list")
+                raise RuntimeError(
+                    f"MCP {method} response field '{key}' must be a list"
+                )
             items.extend(item for item in page if isinstance(item, dict))
             cursor = result.get("nextCursor")
             if cursor is None:
                 return items
             cursor = str(cursor)
             if cursor in seen_cursors:
-                raise RuntimeError(f"MCP {method} returned a repeated pagination cursor")
+                raise RuntimeError(
+                    f"MCP {method} returned a repeated pagination cursor"
+                )
             seen_cursors.add(cursor)
 
     def list_resources(self) -> List[Dict[str, Any]]:
