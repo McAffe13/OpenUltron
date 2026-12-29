@@ -5,6 +5,7 @@ import { onWebPhone, type PhoneLink } from '../lib/phone';
 import { NOTES, type Notes } from '../lib/releaseNotes';
 import type { License } from '../lib/license';
 import type { Settings } from '../pages/UltronPage';
+import { SpeechSettingsPanel } from './SpeechSettingsPanel';
 import { OtherAi, PhoneLinkSettings, WebLinkSettings } from './PhoneLink';
 import { GemmaStep, KeyStep, SETUP_CSS, useGemma } from './PhoneSetup';
 import { UpdateRow, type UpdateState } from './PhoneUpdate';
@@ -99,7 +100,8 @@ export function PhoneSettings(p: Props) {
   const version = p.updates.mine.split('-')[0];
   const found = p.updates.update?.version;
   const male = s.kokoroVoice[1] === 'm';
-  const voiceName = !p.linked || s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
+  const voiceName = s.engine === 'elevenlabs' ? 'ElevenLabs'
+    : !p.linked || s.engine !== 'browser' ? (male ? 'Male' : 'Female') : 'Phone voice';
 
   return (
     <aside ref={body} className="jv-drawer ps" role="dialog" aria-modal="true" aria-labelledby="ps-title">
@@ -173,6 +175,7 @@ export function PhoneSettings(p: Props) {
                   <option value="ultron">Ultron (deep, metallic)</option>
                   <option value="browser">Phone voice (instant)</option>
                   <option value="kokoro">Kokoro (your PC, about 3 s per sentence)</option>
+                  {p.linked && <option value="elevenlabs">ElevenLabs (natural cloud voice)</option>}
                 </select>
               </label>
             )}
@@ -186,7 +189,7 @@ export function PhoneSettings(p: Props) {
                   {p.phoneVoices.filter((v) => /^en/i.test(v.lang)).map((v) => <option key={v.name} value={v.name}>{v.name} · {v.lang}</option>)}
                 </select>
               </label>
-            ) : (
+            ) : s.engine === 'elevenlabs' ? null : (
               <label>
                 Voice
                 <select value={s.kokoroVoice} onChange={(e) => update({ kokoroVoice: e.target.value })}>
@@ -194,6 +197,13 @@ export function PhoneSettings(p: Props) {
                 </select>
               </label>
             )}
+            <SpeechSettingsPanel
+              engine={s.engine}
+              elevenLabsVoiceId={s.elevenLabsVoiceId}
+              onElevenLabsVoiceIdChange={(elevenLabsVoiceId) => update({ elevenLabsVoiceId })}
+              elevenLabsModel={s.elevenLabsModel}
+              onElevenLabsModelChange={(elevenLabsModel) => update({ elevenLabsModel })}
+            />
             <label>
               <span>Speaking speed <output>{s.rate.toFixed(2)}×</output></span>
               <input type="range" min="0.7" max="1.5" step="0.05" value={s.rate} onChange={(e) => update({ rate: Number(e.target.value) })} />
