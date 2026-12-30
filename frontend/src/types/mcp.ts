@@ -24,6 +24,7 @@ export interface McpServer {
 }
 
 export interface McpServerFormValues {
+  id?: string;
   name: string;
   type: McpServerType;
   command: string;
@@ -38,6 +39,14 @@ export interface McpServerFormValues {
   username?: string;
   password?: string;
   oauthUrl?: string;
-  oauthToken?: string;
   jsonText: string;
+}
+
+export interface McpServerLike {
+  id: string;
+  name: string;
+  type: 'stdio' | 'http' | 'sse';
+  url?: string;
+  headers?: Record<string, string>;
+  auth?: McpAuth;
 }
