@@ -1,4 +1,5 @@
 ﻿import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router';
 import { ArrowLeft, Plus, Puzzle, Trash2, Pencil, Power, Terminal, Globe, Code2, X, Search } from 'lucide-react';
 import type { McpServer, McpServerFormValues, McpServerType } from '../types/mcp';
 
@@ -58,7 +59,7 @@ function validateForm(values: McpServerFormValues): [boolean, string | null] {
 }
 
 export function PluginsPage() {
-  const navigate = () => {}; // Stub - no navigation needed in this isolated page
+  const navigate = useNavigate();
   const [servers, setServers] = useState<McpServer[]>(loadServers());
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -187,9 +188,14 @@ export function PluginsPage() {
     <div className="min-h-screen p-6" style={{ background: 'var(--color-bg-primary)', color: 'var(--color-text-primary)' }}>
       <div className="max-w-4xl mx-auto" style={{ fontFamily: 'system-ui, sans-serif' }}>
         <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '0.25rem' }}>MCP Servers</h1>
-            <p style={{ color: 'var(--color-text-secondary)', margin: 0 }}>{servers.length} servers · {activeCount} active</p>
+          <div className="flex items-center gap-3">
+            <button onClick={() => navigate('/ultron')} style={{ background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', border: 'none', cursor: 'pointer', padding: '0.5rem 0.75rem', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '0.35rem' }} aria-label="Back" title="Back">
+              <ArrowLeft size={16} />
+            </button>
+            <div>
+              <h1 style={{ fontSize: '1.75rem', fontWeight: 'bold', marginBottom: '0.25rem' }}>MCP Servers</h1>
+              <p style={{ color: 'var(--color-text-secondary)', margin: 0 }}>{servers.length} servers · {activeCount} active</p>
+            </div>
           </div>
           <button onClick={handleAddClick} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.25rem', borderRadius: '8px', border: 'none', cursor: 'pointer', background: 'var(--color-text-primary)', color: 'var(--color-bg-primary)', fontWeight: 'bold' }}>
             <Plus size={18} />
@@ -205,7 +211,9 @@ export function PluginsPage() {
 
         {servers.length === 0 && (
           <div className="text-center py-12" style={{ background: 'var(--color-bg-secondary)', borderRadius: '12px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))' }}>
-            <Puzzle size={48} style={{ color: 'var(--color-text-secondary)', marginBottom: '1rem' }} />
+            <div className="flex justify-center mb-4">
+              <Puzzle size={40} style={{ color: 'var(--color-text-secondary)', opacity: 0.6 }} />
+            </div>
             <h2 style={{ fontSize: '1.5rem', margin: '0 0 0.5rem 0' }}>No MCP Servers Configured</h2>
             <p style={{ color: 'var(--color-text-secondary)', maxWidth: '400px', margin: '0 auto 1.5rem' }}>Add your first custom Model Context Protocol server to extend Ultron with new capabilities.</p>
             <button onClick={handleAddClick} style={{ background: 'var(--color-text-primary)', color: 'var(--color-bg-primary)', border: 'none', padding: '0.75rem 1.5rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}>+ Add MCP Server</button>
