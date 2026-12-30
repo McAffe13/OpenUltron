@@ -1,6 +1,7 @@
-﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { ArrowLeft, Plus, Puzzle, Trash2, Pencil, Power, Terminal, Globe, Code2, X, Search } from 'lucide-react';
+import { apiFetch } from '../lib/api';
 import type { McpServer, McpServerFormValues, McpServerType } from '../types/mcp';
 
 const STORAGE_KEY = 'openultron-mcp-servers';
@@ -74,6 +75,51 @@ export function PluginsPage() {
   useEffect(() => {
     setServers(loadServers());
   }, []);
+
+  const [oauthStatus, setOauthStatus] = useState('');
+  const [loginUrl, setLoginUrl] = useState('');
+
+  const mcpPost = async (path: string, body: object) => {
+    const res = await apiFetch(`/api/mcp/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    return data;
+  };
+
+  const handleOAuthLogin = async () => {
+    const serverUrl = formData.url.trim();
+    if (!serverUrl) {
+      setOauthStatus('Enter the server URL first.');
+      return;
+    }
+    // Open before the first await, otherwise the popup blocker steps in.
+    const popup = window.open('', 'mcp-oauth', 'width=600,height=700');
+    setLoginUrl('');
+    setOauthStatus('Starting sign-in...');
+    try {
+      const { authorizationUrl } = await mcpPost('oauth/start', { serverUrl });
+      if (popup) popup.location.href = authorizationUrl;
+      setLoginUrl(authorizationUrl);
+      setOauthStatus('Waiting for you to approve in the browser...');
+      for (let i = 0; i < 150; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const { connected } = await mcpPost('oauth/status', { serverUrl });
+        if (!connected) continue;
+        setLoginUrl('');
+        const test = await mcpPost('test', { serverUrl });
+        setOauthStatus(test.ok ? `Connected: ${test.tools.length} tools available.` : `Signed in, but the test failed: ${test.error}`);
+        return;
+      }
+      setOauthStatus('Sign-in timed out. Please try again.');
+    } catch (e) {
+      popup?.close();
+      setOauthStatus(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const handleDelete = (id: string) => {
     if (!confirm('Delete this MCP server?')) return;
@@ -376,7 +422,7 @@ export function PluginsPage() {
                           </div>
                         )}
 
-                        {(formData.authType === 'apikey' || formData.authType === 'oauth') && (
+                        {formData.authType === 'apikey' && (
                           <div>
                             <label htmlFor="headerName" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Header Name (optional)</label>
                             <input id="headerName" type="text" placeholder="e.g., X-API-Key" value={formData.headerName || ''} onChange={(e) => handleFormChange('headerName', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
@@ -404,19 +450,14 @@ export function PluginsPage() {
                         )}
 
                         {formData.authType === 'oauth' && (
-                          <>
-                            <div>
-                              <label htmlFor="oauthUrl" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>OAuth URL</label>
-                              <input id="oauthUrl" type="url" placeholder="e.g., https://auth.example.com/oauth2/callback" value={formData.oauthUrl || (formData.url || '')} onChange={(e) => handleFormChange('oauthUrl', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
-                            </div>
-                            <div style={{ display: 'flex', gap: '0.75rem' }}>
-                              <button type="button" onClick={() => { const oauthUrl = formData.oauthUrl || (formData.url || 'https://example.com'); if (!oauthUrl) return; window.open(oauthUrl, '_blank', 'width=600,height=700'); }} title="Open Browser to Login" style={{ flex: 1, padding: '0.6rem', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                                <Globe size={16} />
-                                Open Browser to Login
-                              </button>
-                            </div>
-                            <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.85rem', margin: '0.5rem 0 0 0', fontStyle: 'italic' }}>A browser window will open. Sign in there and return to this window — the connection will complete automatically.</p>
-                          </>
+                          <div>
+                            <button type="button" onClick={handleOAuthLogin} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                              <Globe size={16} />
+                              Sign in with browser
+                            </button>
+                            <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.85rem', margin: '0.5rem 0 0 0' }}>{oauthStatus || 'Enter the MCP server URL (e.g. https://panel.example.com/mcp), then sign in.'}</p>
+                            {loginUrl && <a href={loginUrl} target="_blank" rel="noreferrer" style={{ fontSize: '0.85rem', textDecoration: 'underline' }}>Window did not open? Click here</a>}
+                          </div>
                         )}
 
                         <div>

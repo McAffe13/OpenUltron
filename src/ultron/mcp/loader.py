@@ -62,6 +62,13 @@ def create_mcp_transport(server_cfg: Mapping[str, Any]) -> Any:
             raise ValueError(f"MCP {transport_name or 'HTTP'} transport requires a URL")
         from ultron.mcp.transport import SSETransport, StreamableHTTPTransport
 
+        if not token and not any(
+            name.lower() == "authorization" for name in headers or {}
+        ):
+            from ultron.mcp.oauth import get_access_token
+
+            token = get_access_token(str(url))
+
         kwargs: dict[str, Any] = {"url": str(url), "token": token}
         if headers:
             kwargs["headers"] = dict(headers)
