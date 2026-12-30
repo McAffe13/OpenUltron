@@ -13,6 +13,8 @@ const EMPTY_FORM: McpServerFormValues = {
   envText: '',
   url: '',
   headersText: '',
+  authType: 'none',
+  headerName: '',
   jsonText: ''
 };
 
@@ -138,6 +140,15 @@ export function PluginsPage() {
       env: envField,
       url: urlField,
       headers: headersField,
+      auth: {
+        type: formData.authType as 'none' | 'bearer' | 'apikey' | 'basic' | 'oauth',
+        token: formData.token,
+        headerName: formData.headerName,
+        apiKey: formData.apiKey,
+        username: formData.username,
+        password: formData.password,
+        oauthUrl: formData.oauthUrl,
+      },
     };
 
     if (editingId) {
@@ -171,6 +182,13 @@ export function PluginsPage() {
       envText: formatKeyValueLines(server.env || {}),
       url: server.url || '',
       headersText: formatKeyValueLines(server.headers || {}),
+      authType: server.auth?.type || 'none',
+      token: server.auth?.token,
+      headerName: server.auth?.headerName || '',
+      apiKey: server.auth?.apiKey,
+      username: server.auth?.username,
+      password: server.auth?.password,
+      oauthUrl: server.auth?.oauthUrl || '',
       jsonText: ''
     });
     setActiveTab('form');
@@ -179,6 +197,26 @@ export function PluginsPage() {
 
   const handleFormChange = (field: keyof McpServerFormValues, value: string) => {
     setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleTokenChange = (value: string) => {
+    setFormData(prev => ({ ...prev, token: value }));
+  };
+
+  const handleApiKeyChange = (value: string) => {
+    setFormData(prev => ({ ...prev, apiKey: value }));
+  };
+
+  const handleUsernameChange = (value: string) => {
+    setFormData(prev => ({ ...prev, username: value }));
+  };
+
+  const handlePasswordChange = (value: string) => {
+    setFormData(prev => ({ ...prev, password: value }));
+  };
+
+  const handleOAuthUrlChange = (value: string) => {
+    setFormData(prev => ({ ...prev, oauthUrl: value }));
   };
 
   const activeCount = servers.filter(s => s.enabled).length;
@@ -319,6 +357,68 @@ export function PluginsPage() {
                           <label htmlFor="url" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>URL *</label>
                           <input id="url" type="url" placeholder="e.g., http://localhost:8001/mcp" value={formData.url} onChange={(e) => handleFormChange('url', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
                         </div>
+
+                        <div>
+                          <label htmlFor="authType" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Authentication *</label>
+                          <select id="authType" value={formData.authType} onChange={(e) => handleFormChange('authType', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }}>
+                            <option value="none">None</option>
+                            <option value="bearer">Bearer Token</option>
+                            <option value="apikey">API Key</option>
+                            <option value="basic">Basic Auth</option>
+                            <option value="oauth">OAuth (Browser Login)</option>
+                          </select>
+                        </div>
+
+                        {formData.authType === 'bearer' && (
+                          <div>
+                            <label htmlFor="token" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Bearer Token</label>
+                            <input id="token" type="password" placeholder="Paste your bearer token" value={formData.token || ''} onChange={(e) => handleFormChange('token', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                          </div>
+                        )}
+
+                        {(formData.authType === 'apikey' || formData.authType === 'oauth') && (
+                          <div>
+                            <label htmlFor="headerName" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Header Name (optional)</label>
+                            <input id="headerName" type="text" placeholder="e.g., X-API-Key" value={formData.headerName || ''} onChange={(e) => handleFormChange('headerName', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                          </div>
+                        )}
+
+                        {formData.authType === 'apikey' && (
+                          <div>
+                            <label htmlFor="apiKey" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>API Key</label>
+                            <input id="apiKey" type="password" placeholder="Paste your API key" value={formData.apiKey || ''} onChange={(e) => handleFormChange('apiKey', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                          </div>
+                        )}
+
+                        {formData.authType === 'basic' && (
+                          <>
+                            <div>
+                              <label htmlFor="username" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Username</label>
+                              <input id="username" type="text" placeholder="Enter username" value={formData.username || ''} onChange={(e) => handleFormChange('username', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                            </div>
+                            <div>
+                              <label htmlFor="password" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Password</label>
+                              <input id="password" type="password" placeholder="Enter password" value={formData.password || ''} onChange={(e) => handleFormChange('password', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                            </div>
+                          </>
+                        )}
+
+                        {formData.authType === 'oauth' && (
+                          <>
+                            <div>
+                              <label htmlFor="oauthUrl" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>OAuth URL</label>
+                              <input id="oauthUrl" type="url" placeholder="e.g., https://auth.example.com/oauth2/callback" value={formData.oauthUrl || (formData.url || '')} onChange={(e) => handleFormChange('oauthUrl', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)' }} />
+                            </div>
+                            <div style={{ display: 'flex', gap: '0.75rem' }}>
+                              <button type="button" onClick={() => { const oauthUrl = formData.oauthUrl || (formData.url || 'https://example.com'); if (!oauthUrl) return; window.open(oauthUrl, '_blank', 'width=600,height=700'); }} title="Open Browser to Login" style={{ flex: 1, padding: '0.6rem', borderRadius: '6px', border: 'none', cursor: 'pointer', background: 'var(--color-bg-tertiary)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                                <Globe size={16} />
+                                Open Browser to Login
+                              </button>
+                            </div>
+                            <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.85rem', margin: '0.5rem 0 0 0', fontStyle: 'italic' }}>A browser window will open. Sign in there and return to this window — the connection will complete automatically.</p>
+                          </>
+                        )}
+
                         <div>
                           <label htmlFor="headers" className="block text-sm font-medium mb-1" style={{ color: 'var(--color-text-primary)' }}>Headers (Key: Value per line, optional)</label>
                           <textarea id="headers" rows={3} placeholder="Authorization: Bearer your_token&#10;Content-Type: application/json" value={formData.headersText} onChange={(e) => handleFormChange('headersText', e.target.value)} style={{ width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid var(--color-border, rgba(128,128,128,0.25))', background: 'var(--color-bg-secondary)', color: 'var(--color-text-primary)', fontFamily: 'monospace' }} />

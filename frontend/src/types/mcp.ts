@@ -1,5 +1,15 @@
 export type McpServerType = 'stdio' | 'http' | 'sse';
 
+export interface McpAuth {
+  type: 'none' | 'bearer' | 'apikey' | 'basic' | 'oauth';
+  token?: string;
+  headerName?: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
+  oauthUrl?: string;
+}
+
 export interface McpServer {
   id: string;
   name: string;
@@ -10,6 +20,7 @@ export interface McpServer {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  auth?: McpAuth;
 }
 
 export interface McpServerFormValues {
@@ -20,5 +31,13 @@ export interface McpServerFormValues {
   envText: string;
   url: string;
   headersText: string;
+  authType: 'none' | 'bearer' | 'apikey' | 'basic' | 'oauth';
+  token?: string;
+  headerName: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
+  oauthUrl?: string;
+  oauthToken?: string;
   jsonText: string;
 }
