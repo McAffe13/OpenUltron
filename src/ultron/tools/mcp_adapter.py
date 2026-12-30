@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -13,13 +14,37 @@ from ultron.mcp.client import MCPClient
 from ultron.tools._stubs import BaseTool, ToolSpec
 
 logger = logging.getLogger(__name__)
+_DESCRIPTION_ITEM_LIMIT = 20
+_DESCRIPTION_ITEM_LENGTH = 160
 
 
 def _public_name(server_name: str | None, name: str) -> str:
     if not server_name:
         return name
-    qualified = re.sub(r"[^A-Za-z0-9_-]", "_", f"{server_name}__{name}")
-    return qualified[:64]
+    full_name = f"{server_name}__{name}"
+    qualified = re.sub(r"[^A-Za-z0-9_-]", "_", full_name)
+    if len(qualified) <= 64:
+        return qualified
+    suffix = hashlib.sha256(full_name.encode("utf-8")).hexdigest()[:8]
+    return f"{qualified[:55]}_{suffix}"
+
+
+def _description_items(
+    items: list[dict[str, Any]],
+    *,
+    key: str,
+    fallback_key: str | None = None,
+) -> str:
+    """Render a bounded preview of server-provided names for an agent."""
+    preview = []
+    for item in items[:_DESCRIPTION_ITEM_LIMIT]:
+        value = item.get(key)
+        if value is None and fallback_key:
+            value = item.get(fallback_key)
+        preview.append(str(value or "")[:_DESCRIPTION_ITEM_LENGTH])
+    if len(items) > _DESCRIPTION_ITEM_LIMIT:
+        preview.append(f"and {len(items) - _DESCRIPTION_ITEM_LIMIT} more")
+    return ", ".join(preview)
 
 
 class MCPToolAdapter(BaseTool):
@@ -147,10 +172,7 @@ class MCPResourceAdapter(BaseTool):
             description=(
                 f"Read a resource from MCP server '{server_name}'. "
                 "Available resources: "
-                + ", ".join(
-                    str(resource.get("uri") or resource.get("uriTemplate") or "")
-                    for resource in resources
-                )
+                + _description_items(resources, key="uri", fallback_key="uriTemplate")
             ),
             parameters={
                 "type": "object",
@@ -210,7 +232,7 @@ class MCPPromptAdapter(BaseTool):
             name=_public_name(server_name, "get_prompt"),
             description=(
                 f"Render a prompt from MCP server '{server_name}'. Available prompts: "
-                + ", ".join(str(prompt.get("name", "")) for prompt in prompts)
+                + _description_items(prompts, key="name")
             ),
             parameters={
                 "type": "object",

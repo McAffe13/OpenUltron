@@ -10,6 +10,8 @@ from ultron.mcp.protocol import MCPError, MCPRequest, MCPResponse
 from ultron.mcp.transport import MCPTransport
 from ultron.tools._stubs import ToolSpec
 
+_MAX_LIST_PAGES = 100
+
 
 class MCPClient:
     """Client that communicates with an MCP server via a transport.
@@ -121,7 +123,7 @@ class MCPClient:
         items: List[Dict[str, Any]] = []
         cursor = None
         seen_cursors: set[str] = set()
-        while True:
+        for page_number in range(_MAX_LIST_PAGES):
             params = {"cursor": cursor} if cursor is not None else {}
             result = self._send(method, params).result
             if not isinstance(result, dict):
@@ -141,6 +143,11 @@ class MCPClient:
                     f"MCP {method} returned a repeated pagination cursor"
                 )
             seen_cursors.add(cursor)
+            if page_number + 1 == _MAX_LIST_PAGES:
+                raise RuntimeError(
+                    f"MCP {method} exceeded the {_MAX_LIST_PAGES}-page limit"
+                )
+        return items
 
     def list_resources(self) -> List[Dict[str, Any]]:
         """Discover server resources, following any pagination cursors."""

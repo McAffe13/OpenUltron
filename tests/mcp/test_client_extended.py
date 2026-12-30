@@ -219,3 +219,17 @@ class TestResourcesAndPrompts:
             "name": "hello",
             "arguments": {"name": "Ada"},
         }
+
+    def test_list_pagination_is_bounded(self, mock_transport):
+        def next_page(request):
+            page_number = mock_transport.send.call_count
+            return MCPResponse(
+                result={"tools": [], "nextCursor": f"next-{page_number}"}
+            )
+
+        mock_transport.send.side_effect = next_page
+
+        with pytest.raises(RuntimeError, match="100-page limit"):
+            MCPClient(mock_transport).list_tools()
+
+        assert mock_transport.send.call_count == 100

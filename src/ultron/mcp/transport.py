@@ -523,10 +523,28 @@ class SSETransport(MCPTransport):
     def _handle_event(self, event_name: str, data: list[str]) -> None:
         payload = "\n".join(data)
         if event_name == "endpoint":
-            from urllib.parse import urljoin as _urljoin
+            from urllib.parse import urljoin, urlparse
 
+            endpoint = urlparse(urljoin(self._url, payload))
+            configured = urlparse(self._url)
+
+            def effective_port(parsed: Any) -> int | None:
+                if parsed.port is not None:
+                    return parsed.port
+                return {"http": 80, "https": 443}.get(parsed.scheme.lower())
+
+            if (
+                endpoint.scheme.lower() != configured.scheme.lower()
+                or (endpoint.hostname or "").lower()
+                != (configured.hostname or "").lower()
+                or effective_port(endpoint) != effective_port(configured)
+            ):
+                raise ValueError(
+                    "MCP SSE message endpoint must use the configured server "
+                    "scheme, host, and port"
+                )
             with self._condition:
-                self._message_url = _urljoin(self._url, payload)
+                self._message_url = endpoint.geturl()
                 self._listener_error = None
                 self._endpoint_ready.set()
                 self._condition.notify_all()

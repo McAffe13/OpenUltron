@@ -157,6 +157,30 @@ class TestLoaderTokenPlumbing:
         )
         _mock_mcp_stack["http"].assert_not_called()
 
+    def test_url_takes_precedence_when_command_is_also_configured(
+        self, _mock_mcp_stack
+    ):
+        from ultron.mcp.loader import load_mcp_tools_from_config
+
+        cfg = _make_mcp_cfg(
+            enabled=True,
+            servers=[
+                {
+                    "name": "both",
+                    "url": "http://example.test/mcp",
+                    "command": "unexpected-local-command",
+                    "args": ["--flag"],
+                }
+            ],
+        )
+
+        load_mcp_tools_from_config(cfg)
+
+        _mock_mcp_stack["http"].assert_called_once_with(
+            url="http://example.test/mcp", token=None
+        )
+        _mock_mcp_stack["stdio"].assert_not_called()
+
 
 class TestLoaderFiltering:
     def test_allowed_names_filter_applied(self, _mock_mcp_stack):

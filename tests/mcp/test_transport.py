@@ -684,6 +684,27 @@ class TestStreamableHTTPTransport:
         assert isinstance(response, MCPResponse)
         assert response.result == {"ok": True}
 
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "https://localhost:8080/messages",
+            "http://other-host:8080/messages",
+            "http://localhost:8081/messages",
+        ],
+    )
+    def test_sse_rejects_endpoint_outside_configured_origin(self, endpoint):
+        transport = object.__new__(SSETransport)
+        transport._url = "http://localhost:8080/sse"
+        transport._condition = threading.Condition()
+        transport._endpoint_ready = threading.Event()
+        transport._message_url = None
+
+        with pytest.raises(ValueError, match="configured server"):
+            transport._handle_event("endpoint", [endpoint])
+
+        assert transport._message_url is None
+        assert not transport._endpoint_ready.is_set()
+
     def test_sse_transport_is_distinct_from_streamable_http(self):
         assert SSETransport is not StreamableHTTPTransport
 

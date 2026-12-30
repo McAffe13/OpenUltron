@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from ultron.mcp.client import MCPClient
@@ -221,3 +223,35 @@ class TestMCPAdapterRoundTrip:
         resource_result = by_name["notes__read_resource"].execute(uri="memory://notes")
         assert resource_result.content == "remembered"
         assert by_name["notes__get_prompt"].execute(name="summarize").content == "Brief"
+
+    def test_long_names_keep_a_hash_to_avoid_truncation_collisions(self):
+        from ultron.tools.mcp_adapter import _public_name
+
+        shared_prefix = "x" * 60
+        first = _public_name("server", shared_prefix + "read")
+        second = _public_name("server", shared_prefix + "delete")
+
+        assert len(first) == len(second) == 64
+        assert first != second
+        assert first.rsplit("_", 1)[1] != second.rsplit("_", 1)[1]
+
+    def test_resource_and_prompt_descriptions_are_bounded(self):
+        from ultron.tools.mcp_adapter import MCPPromptAdapter, MCPResourceAdapter
+
+        client = MagicMock()
+        resources = [{"uri": f"file:///{index}"} for index in range(25)]
+        prompts = [{"name": f"prompt-{index}"} for index in range(25)]
+
+        resource_description = MCPResourceAdapter(
+            client, "server", resources
+        ).spec.description
+        prompt_description = MCPPromptAdapter(
+            client, "server", prompts
+        ).spec.description
+
+        assert "file:///19" in resource_description
+        assert "file:///20" not in resource_description
+        assert "and 5 more" in resource_description
+        assert "prompt-19" in prompt_description
+        assert "prompt-20" not in prompt_description
+        assert "and 5 more" in prompt_description

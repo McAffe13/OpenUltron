@@ -47,7 +47,7 @@ def create_mcp_transport(server_cfg: Mapping[str, Any]) -> Any:
     ):
         raise ValueError("MCP server headers must be a string-to-string object")
 
-    if transport_name == "stdio" or (not transport_name and command):
+    if transport_name == "stdio" or (not transport_name and not url and command):
         if not command:
             raise ValueError("MCP stdio transport requires a command")
         from ultron.mcp.transport import StdioTransport
