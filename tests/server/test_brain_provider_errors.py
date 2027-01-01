@@ -176,6 +176,33 @@ def test_every_failure_without_an_ai_offers_the_setup(monkeypatch, local):
     assert len(asked) == 3  # OmniRoute only the first time
 
 
+@pytest.mark.parametrize(
+    ("url", "seconds"),
+    [
+        (f"{ultron_brain.OMNIROUTE}/v1/chat/completions", 2.0),
+        ("https://integrate.api.nvidia.com/v1/chat/completions", 10.0),
+    ],
+)
+def test_a_provider_on_the_internet_gets_longer_to_connect(monkeypatch, url, seconds):
+    """(#528)"""
+    waits = []
+
+    def fail(*a, timeout, **kw):
+        waits.append(timeout.connect)
+        raise httpx.ConnectTimeout("slow line")
+
+    monkeypatch.setattr(ultron_brain, "_endpoint", lambda m: (url, {}, m))
+    monkeypatch.setattr(ultron_brain, "_OMNIROUTE_DOWN_UNTIL", 0.0)
+    monkeypatch.setattr(ultron_brain.httpx, "stream", fail)
+    monkeypatch.setattr(ultron_brain.httpx, "post", fail)
+    with pytest.raises(ultron_brain._NoBrain):
+        list(ultron_brain._chat_stream([], model=ultron_brain.CLOUD_MODEL))
+    monkeypatch.setattr(ultron_brain, "_OMNIROUTE_DOWN_UNTIL", 0.0)
+    with pytest.raises(ultron_brain._NoBrain):
+        ultron_brain._chat([], tools=False)
+    assert waits == [seconds, 2.0, seconds, 2.0]  # each time: cloud, then Ollama
+
+
 def test_the_local_model_says_it_was_too_slow(monkeypatch):
     def slow(*a, **kw):
         raise httpx.ReadTimeout("timed out")
@@ -218,6 +245,27 @@ def test_the_local_model_says_ollama_is_off(monkeypatch):
     monkeypatch.setattr(ultron_brain.httpx, "post", off)
     with pytest.raises(ultron_brain._NoBrain, match="Ollama isn't running"):
         ultron_brain._local([])
+
+
+@pytest.mark.parametrize("last", [{"error": "model stopped"}, {"done": False}])
+def test_incomplete_ollama_stream_allows_cloud_retry_before_text(cloud, last):
+    local = httpx.Response(200, json=last)
+    sent = cloud([503, {"content": "Recovered."}], local=local)
+    assert list(ultron_brain._chat_stream([], model=ultron_brain.CLOUD_MODEL)) == [
+        "Recovered."
+    ]
+    assert len(sent) == 2
+
+
+@pytest.mark.parametrize("end", ['{"error": "model stopped"}', ""])
+def test_incomplete_ollama_stream_does_not_restart_after_text(cloud, end):
+    local = httpx.Response(200, text='{"message":{"content":"Half"}}\n' + end)
+    sent = cloud([503, {"content": "Another answer."}], local=local)
+    stream = ultron_brain._chat_stream([], model=ultron_brain.CLOUD_MODEL)
+    assert next(stream) == "Half"
+    with pytest.raises(httpx.RemoteProtocolError, match="Ollama"):
+        next(stream)
+    assert len(sent) == 1
 
 
 def test_a_local_answer_cut_off_halfway_is_not_started_again(monkeypatch):
@@ -284,6 +332,17 @@ def test_without_a_brain_it_says_why(cloud, monkeypatch, replies, key, said):
     monkeypatch.setenv("ULTRON_PROVIDER", "custom")
     sent = cloud(list(replies), key=key)
     assert said in _ask() and len(sent) == len(replies)  # only a busy one is retried
+
+
+def test_a_fault_in_your_own_server_is_not_called_overloaded(
+    cloud, monkeypatch, caplog
+):
+    """Ultron gives the number, and the server's own reason is in the log (#583)."""
+    monkeypatch.setenv("ULTRON_PROVIDER", "custom")
+    cloud([httpx.Response(500, text="model file not found") for _ in range(3)])
+    said = _ask()
+    assert "error 500" in said and "overloaded" not in said
+    assert "model file not found" in caplog.text
 
 
 def test_a_wrong_google_key_is_called_a_wrong_key(cloud, monkeypatch):
