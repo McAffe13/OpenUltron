@@ -47,7 +47,7 @@ def test_login_and_refresh(fake_server):
     app = FastAPI()
     app.include_router(mcp_router)
     app.add_middleware(AuthMiddleware, api_key="secret")
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
     auth = {"Authorization": "Bearer secret"}
 
     started = client.post(
@@ -68,3 +68,11 @@ def test_login_and_refresh(fake_server):
         "authorization_code",
         "refresh_token",
     ]
+
+    # A foreign website must not be able to use these routes.
+    foreign = {**auth, "Origin": "https://evil.example"}
+    for path in ("oauth/start", "oauth/status", "test"):
+        response = client.post(
+            f"/api/mcp/{path}", json={"serverUrl": SERVER}, headers=foreign
+        )
+        assert response.status_code == 403

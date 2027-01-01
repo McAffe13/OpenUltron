@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from ultron.mcp import oauth
 from ultron.mcp.client import MCPClient
 from ultron.mcp.loader import create_mcp_transport
+from ultron.server.ultron_brain import _check
 
 mcp_router = APIRouter()
 
@@ -28,6 +29,7 @@ class ServerBody(BaseModel):
 # Plain ``def`` handlers: they do blocking HTTP, so FastAPI runs them in threads.
 @mcp_router.post("/api/mcp/oauth/start")
 def oauth_start(request: Request, body: ServerBody) -> dict:
+    _check(request, json_body=True)
     redirect_uri = str(request.base_url).rstrip("/") + CALLBACK_PATH
     try:
         oauth.forget(body.serverUrl)
@@ -37,7 +39,8 @@ def oauth_start(request: Request, body: ServerBody) -> dict:
 
 
 @mcp_router.post("/api/mcp/oauth/status")
-def oauth_status(body: ServerBody) -> dict:
+def oauth_status(request: Request, body: ServerBody) -> dict:
+    _check(request, json_body=True)
     return {"connected": oauth.get_access_token(body.serverUrl) is not None}
 
 
@@ -53,8 +56,9 @@ def oauth_callback(code: str = "", state: str = "", error: str = "") -> HTMLResp
 
 
 @mcp_router.post("/api/mcp/test")
-def test_server(body: ServerBody) -> dict:
+def test_server(request: Request, body: ServerBody) -> dict:
     """Run the real MCP handshake and list the server's tools."""
+    _check(request, json_body=True)
     client = None
     try:
         client = MCPClient(
