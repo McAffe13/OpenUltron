@@ -2135,7 +2135,6 @@ export function UltronPage() {
               <History size={18} />
             </button>
           </Tip>
-          <AlwaysAllowButton />
           <Tip text="Settings: look, voice, language, privacy and which AI answers" side="bottom">
             <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
               <Settings2 size={18} />
@@ -2236,6 +2235,7 @@ export function UltronPage() {
                 </button>
               </Tip>
             )}
+            {!onPhone() && <AlwaysAllowButton />}
           </div>
           <p className="jv-live" aria-live="polite">{heardLive && `“${heardLive}”`}</p>
         </div>

@@ -37,17 +37,16 @@ export function AlwaysAllowButton() {
     <>
       <button
         type="button"
-        className="jv-icon"
-        style={on ? { width: 'auto', padding: '0 12px', background: '#dc2626', borderColor: '#dc2626', color: '#fff', display: 'flex', gap: 6 } : { width: 'auto', padding: '0 12px', display: 'flex', gap: 6 }}
+        className="jv-vis-pill"
+        style={on ? { background: '#dc2626', borderColor: '#dc2626', color: '#fff' } : undefined}
         onClick={() => (on ? set(false) : setAsking(true))}
         aria-pressed={on}
       >
-        <Shield size={18} />
-        {on ? 'Always Allow: ON' : 'Always Allow'}
+        <Shield size={16} aria-hidden /> {on ? 'Always Allow: ON' : 'Always Allow'}
       </button>
       {on && (
-        <button type="button" className="jv-icon" aria-label="Stop actions" title="Stop actions" onClick={() => void post('/v1/ultron/stop', {})}>
-          <Square size={18} />
+        <button type="button" className="jv-vis-pill" onClick={() => void post('/v1/ultron/stop', {})}>
+          <Square size={16} aria-hidden /> Stop
         </button>
       )}
       <AlwaysAllowModal isOpen={asking} onClose={() => setAsking(false)} onEnable={() => set(true)} />
