@@ -151,7 +151,7 @@ const INITIAL_STREAM: StreamState = {
   content: '',
 };
 
-interface AppState {
+export interface AppState {
   // Conversations
   conversations: Conversation[];
   activeId: string | null;
@@ -184,6 +184,10 @@ interface AppState {
   optInAnonId: string;
   optInModalSeen: boolean;
   optInModalOpen: boolean;
+
+  // Always Allow mode (OFF by default - never persisted)
+  alwaysAllowEnabled: boolean;
+  setAlwaysAllowEnabled: (enabled: boolean) => void;
 
   // Actions: conversations
   loadConversations: () => void;
@@ -582,6 +586,12 @@ export const useAppStore = create<AppState>((set, get) => {
       logEntries: [...s.logEntries.slice(-499), entry],
     })),
     clearLogs: () => set({ logEntries: [] }),
+
+    // Always Allow mode (OFF by default - never persisted to localStorage)
+    alwaysAllowEnabled: false,
+    setAlwaysAllowEnabled: (enabled: boolean) => {
+      set({ alwaysAllowEnabled: enabled });
+    },
 
     // ── Model loading ───────────────────────────────────────────────
     modelLoading: false,

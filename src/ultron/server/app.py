@@ -27,6 +27,7 @@ from ultron.server.digest_routes import create_digest_router
 from ultron.server.research_router import router as research_router
 from ultron.server.routes import router
 from ultron.server.upload_router import router as upload_router
+from ultron.server.approval_routes import router as approval_routes
 
 logger = logging.getLogger(__name__)
 _MANAGED_SHUTDOWN_GRACE_SECONDS = 0.25
@@ -481,6 +482,7 @@ def create_app(
     app.include_router(create_digest_router())
     app.include_router(upload_router)
     app.include_router(research_router)
+    app.include_router(approval_routes)
     app.include_router(analytics_router)
     from ultron import ultron_voice
     from ultron.server import app_tracker, assistant_tools

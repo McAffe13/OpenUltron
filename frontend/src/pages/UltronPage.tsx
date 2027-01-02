@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { ChevronDown, Crosshair, Eye, History, LayoutGrid, Mic, MicOff, Send, Settings2, Square, X, StopCircle } from 'lucide-react';
 import { authHeaders, fetchUltronDiagnostics, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { cameraCommand, checkLink, dropQueue, fetchHistory, hub, hudListening, isSynced, listenOnce, loadLink, localModel, logTurn, LOOK_SAID, askedLook, lookCommand, onNativePhone, onPhone, onWebPhone, saveLink, setupLink, shownLook, speakNative, stopNative, type Cam, type PhoneLink } from '../lib/phone';
 import { conversation, deleteChat, MAIN, MAX_LINES, newChat, openChat, readChats, renameChat, saveTurn, setLines, switchChat, withoutRepeats, type ChatLine, type Chats } from '../lib/chats';
@@ -39,6 +39,9 @@ import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, PARAM_INDEX, demoFrame, resolveOrbState, splitStatusFrames, type BrainErrorDetail, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 import { ErrorReportPanel } from '../components/ErrorReportPanel';
+import { AlwaysAllowButton, AlwaysAllowModal } from '../components/AlwaysAllowComponents';
+import { useAppStore } from '../lib/store';
+import { useAlwaysAllowModal } from '../lib/useAlwaysAllowModal';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import type { ErrorReportInput } from '../lib/errorReport';
 
@@ -335,6 +338,26 @@ export function UltronPage() {
   const voiceSetupSeen = useRef(-1); // -1: not polled yet
   // Vision mode: the webcam fills the screen and each question carries one frame.
   const [vision, setVision] = useState(false);
+  // Always Allow mode button - requires user click only to enable (safety control)
+  const { showModal, setShowModal, openModal, closeModal, enableAlwaysAllow, disableAlwaysAllow, isEnabled } = useAlwaysAllowModal();
+  
+  // Toggle function for the Always Allow button
+  const toggleAlwaysAllow = useCallback(() => {
+    if (isEnabled) {
+      disableAlwaysAllow();
+    } else {
+      openModal();
+    }
+  }, [isEnabled, openModal, disableAlwaysAllow]);
+  
+  // Stop action handler for cancelling running actions
+  const stopCurrentAction = useCallback(() => {
+    fetch(`${hub()}/v1/ultron/actions?stop=1`, { 
+      method: 'POST', 
+      headers: authHeaders(),
+      body: JSON.stringify({})
+    }).then(() => undefined).catch(() => undefined);
+  }, []);
   // Pilot mode: Ultron drives the PC; the server owns it, so this only mirrors and switches it.
   const [pilot, setPilot] = useState('');
   // On a phone, Pilot works in other apps (lib/pilot.ts). It asks for support at every switch-on.
@@ -2134,6 +2157,9 @@ export function UltronPage() {
               <History size={18} />
             </button>
           </Tip>
+          <Tip text="Always Allow: let Ultron act without confirmation. ON means dangerous." side="bottom">
+            <AlwaysAllowButton isEnabled={isEnabled} onToggle={toggleAlwaysAllow} onStop={stopCurrentAction} />
+          </Tip>
           <Tip text="Settings: look, voice, language, privacy and which AI answers" side="bottom">
             <button className="jv-icon" onClick={() => setShowSettings(true)} aria-label="Settings">
               <Settings2 size={18} />
@@ -2439,9 +2465,16 @@ export function UltronPage() {
           <aside ref={actionsDialog} tabIndex={-1} className="jv-drawer jv-actions" role="dialog" aria-modal="true" aria-label="Activity log" onClick={(e) => e.stopPropagation()}>
             <div className="jv-drawer-head">
               <h2>Activity</h2>
-              <button className="jv-icon" onClick={() => setActions(null)} aria-label="Close activity log">
-                <X size={18} />
-              </button>
+              <div className="jv-drawer-controls">
+                <button className="jv-icon" onClick={() => setActions(null)} aria-label="Close activity log">
+                  <X size={18} />
+                </button>
+                {actions.length > 0 && (
+                  <button className="jv-icon jv-stop-btn" onClick={stopCurrentAction} aria-label="Stop current action" title="Stop current action">
+                    <StopCircle size={18} />
+                  </button>
+                )}
+              </div>
             </div>
             <p className="jv-hint">Every tool Ultron used, newest first. Secrets and codes are hidden.</p>
             {actions.length === 0 && <p className="jv-hint">Nothing yet.</p>}
@@ -2487,6 +2520,13 @@ export function UltronPage() {
             Supporters join the Hall of fame ♥
           </a>
         </SupportBill>
+      )}
+      {showModal && (
+        <AlwaysAllowModal
+          isOpen={showModal}
+          onClose={closeModal}
+          onEnable={enableAlwaysAllow}
+        />
       )}
       {setup && <PhoneSetup step={setup} onStep={setSetup} link={phoneLink} onSave={savePhoneLink} onScan={() => (setVision(false), setScan(true))} onClose={closeSetup} />}
       {scan && (

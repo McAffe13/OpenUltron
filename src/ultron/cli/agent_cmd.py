@@ -829,7 +829,15 @@ def errors():
     "Default: on (suits non-interactive CLI use). Pass --no-yes to require a "
     "TTY prompt for tools whose ToolSpec sets requires_confirmation=True.",
 )
-def ask(agent_id, message, auto_approve):
+@click.option(
+    "--always-allow",
+    "always_allow_enabled",
+    flag_value=True,
+    default=False,
+    help="Enable Always Allow mode (OFF by default). All actions run without confirmation. "
+    "Mode resets when app restarts. Clicking this button again disables it.",
+)
+def ask(agent_id, message, auto_approve, always_allow_enabled):
     """Ask an agent a question (immediate response)."""
     manager = _get_manager()
     agent_id = _resolve_agent_id(manager, agent_id)
@@ -840,16 +848,33 @@ def ask(agent_id, message, auto_approve):
     if executor is None:
         click.echo("Executor not available", err=True)
         raise SystemExit(1)
-    # Wire a confirmation callback so the agent's own ToolExecutor can actually
-    # run tools whose ToolSpec sets requires_confirmation=True (e.g. shell_exec,
-    # git_*). `executor` is the AgentExecutor; the callback is read in
-    # _invoke_agent and propagated to the constructed agent via agent_kwargs.
-    if auto_approve:
-        executor._confirm_callback = lambda _prompt: True
-    else:
-        executor._confirm_callback = lambda prompt: click.confirm(
-            f"\n{prompt}", default=False
-        )
+    # Check Always Allow mode first (from state file or CLI flag)
+    enabled = always_allow_enabled
+    
+    def _toggle_always_allow_action(filepath=None):
+        """Handle enabling/disabling Always Allow mode. Called only via CLI --always-allow."""
+        from ultron.core.paths import get_config_dir
+        import json
+        
+        config_file = get_config_dir() / "ultron_always_allow_state.json"
+        
+        if enabled:
+            # Turning OFF - log and clear state
+            logger.info(f"ALWAYS_ALLOW_DISABLE: Mode disabled (from {filepath or 'CLI'})")
+            config_file.write_text("{}\n", encoding="utf-8")
+        else:
+            # Turning ON - should have already shown warning (handled by UI)
+            logger.info(f"ALWAYS_ALLOW_ENABLE: Mode enabled from CLI, will write to file")
+        
+        return not enabled
+    
+    if auto_approve or enabled:
+        def _auto_confirm(_prompt):
+            filepath = getattr(sys, 'argv', [None])[0] or "unknown"
+            logger = setup_logging(verbose=False, log_file=None)
+            logger.info(f"ALWAYS_ALLOW_AUTO: Auto-approved tool execution - {prompt} (from {filepath})")
+            return True
+        executor._confirm_callback = _auto_confirm
     # Run the tick with a live trace rather than blocking in silence — the
     # message we just queued is consumed as this tick's input, so the user
     # sees the agent's searches/tool calls instead of an apparent hang.
