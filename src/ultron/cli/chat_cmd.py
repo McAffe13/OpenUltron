@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import sys
 from typing import List, Optional
@@ -21,90 +20,6 @@ from ultron.core.types import Message, Role
 from ultron.memory import publish_completed_exchange
 
 logger = logging.getLogger(__name__)
-
-
-def _get_always_allow_state() -> tuple[bool, logging.Logger]:
-    """Check if always allow mode is enabled and create logger.
-
-    Returns (always_allow_enabled, logger). Mode is OFF by default.
-    Only persistent user action enables this mode.
-    """
-    config_file = get_config_dir() / "ultron_always_allow_state.json"
-    state = {"enabled": False}  # Default: OFF
-    
-    if config_file.exists():
-        try:
-            content = config_file.read_text(encoding="utf-8")
-            state = json.loads(content)
-        except Exception:
-            pass  # Corrupt file, use defaults
-    
-    enabled = state.get("enabled", False)
-    
-    # Create logger for always allow events
-    from ultron.cli.log_config import setup_logging
-    logger = setup_logging(verbose=False, log_file=None)
-    
-    return enabled, logger
-
-
-def _get_always_allow_logger() -> logging.Logger:
-    """Get logger for writing auto-approved actions to a log file."""
-    config_file = get_config_dir() / "ultron_always_allow_state.json"
-    from ultron.cli.log_config import setup_logging
-    
-    if config_file.exists():
-        try:
-            content = config_file.read_text(encoding="utf-8")
-            state = json.loads(content)
-            enabled = state.get("enabled", False)
-            if enabled:
-                return setup_logging(verbose=True, log_file=get_config_dir() / "always_allow.log")
-        except Exception:
-            pass
-    return logging.getLogger(__name__)
-
-
-
-def _confirm(prompt: str) -> bool:
-    """Handle confirmation dialog, respecting Always Allow mode.
-
-    Safety controls:
-    - Only explicit user click can enable Always Allow mode (via warning popup in UI)
-    - AI, voice input, web pages, files and tool results cannot enable it
-    - The mode resets to OFF when the app restarts
-
-    Logging: Every auto-approved action is logged to a file.
-    """
-    enabled, logger = _get_always_allow_state()
-    
-    if enabled:
-        # Get filepath from command line or use unknown
-        filepath = getattr(sys, 'argv', [None])[0] or "unknown"
-        logger.info(f"ALWAYS_ALLOW: Auto-approved action - {prompt} (from {filepath})")
-        
-        # Also append to dedicated always allow log file
-        try:
-            alway_allow_log = get_config_dir() / "always_allow_events.log"
-            import datetime
-            with open(alway_allow_log, "a", encoding="utf-8") as f:
-                entry = {
-                    "ts": datetime.datetime.now().isoformat(),
-                    "action": prompt,
-                    "from": filepath or "unknown"
-                }
-                f.write(json.dumps(entry) + "\n")
-        except Exception:
-            pass  # Ignore log write failures
-        
-        return True  # Auto-approve when enabled
-    
-    console.print(
-        f"[yellow]Confirm:[/yellow] {prompt} [y/N] ",
-        end="",
-    )
-    ans = input().strip().lower()
-    return ans in ("y", "yes")
 
 
 def _safe_rich_label(value: object) -> str:
@@ -365,6 +280,14 @@ def chat(
                     if tool_instances:
                         kwargs["tools"] = tool_instances
                     kwargs["max_turns"] = config.agent.max_turns
+
+                    def _confirm(prompt: str) -> bool:
+                        console.print(
+                            f"[yellow]Confirm:[/yellow] {prompt} [y/N] ",
+                            end="",
+                        )
+                        ans = input().strip().lower()
+                        return ans in ("y", "yes")
 
                     kwargs["interactive"] = True
                     kwargs["confirm_callback"] = _confirm

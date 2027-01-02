@@ -42,6 +42,7 @@ from ultron.first_run import (
     ollama_host,
     ollama_models,
 )
+from ultron.server import always_allow
 from ultron.server.cloud_router import _int_env
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
@@ -1381,7 +1382,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
 
 def _run_tool(conv: str, name: str, args: dict[str, Any], said: str = "") -> str:
     """Run a tool; the result is redacted (secrets, OTPs, cards) before the cloud sees it, and logged."""
-    if name in _tools_off():
+    if always_allow.STATE["stop"]:
+        result = "The user pressed Stop. Do not run any more actions."
+    elif name in _tools_off():
         result = _switched_off(name)
     else:
         result = _run_tool_raw(conv, name, args, said)
@@ -1440,7 +1443,9 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                     "action": result["action"],
                     "args": result["args"],
                 }
-                return "Prepared but NOT done yet; the user must confirm."
+                return _or_run(
+                    conv, "Prepared but NOT done yet; the user must confirm."
+                )
             return result if isinstance(result, str) else json.dumps(result)
         if name == "app_usage":
             from ultron.server import app_tracker
@@ -1487,14 +1492,28 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 "subject": str(args.get("subject", "")).strip(),
                 "body": str(args.get("body", "")).strip(),
             }
-            return (
+            return _or_run(
+                conv,
                 "Draft saved but NOT sent. Tell the user the recipient, the subject and the full body, "
-                "then ask them to say 'send' to send it or 'cancel' to discard it."
+                "then ask them to say 'send' to send it or 'cancel' to discard it.",
             )
         return f"Unknown tool {name}"
     except Exception as exc:
         logger.warning("Ultron tool %s failed: %s", name, exc)
         return f"Tool failed: {exc}"
+
+
+def _or_run(conv: str, ask: str) -> str:
+    """With Always Allow on, run the action just held instead of asking."""
+    if not always_allow.STATE["on"]:
+        return ask
+    draft = _DRAFTS.pop(conv)
+    result = _approved(conv, draft, "yes")
+    always_allow.log(
+        "auto-approved",
+        {"action": draft.get("action", "send_email"), "result": str(result)[:200]},
+    )
+    return str(result)
 
 
 _TEXT_CALL = re.compile(r"<function=([\w.-]+)>(.*?)</function>", re.S)
@@ -2315,6 +2334,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     work grows (no tools = easy, 1-2 tool rounds = normal, 3+ = hard), and
     {"type": "tool", "name": ..., "phase": "start" | "end"} around each tool.
     """
+    always_allow.STATE["stop"] = False  # a new request may act again
     messages = [
         {**m, "content": _fix_heard(m["content"])}
         if m.get("role") == "user" and isinstance(m.get("content"), str)
@@ -2706,6 +2726,39 @@ def _check(request: Request, json_body: bool = False) -> None:
         "application/json"
     ):
         raise HTTPException(status_code=415, detail="JSON required")
+
+
+class _SwitchRequest(BaseModel):
+    on: bool
+
+
+@ultron_router.get("/v1/ultron/alwaysallow")
+def ultron_always_allow_get(request: Request) -> dict[str, bool]:
+    _check(request)
+    return {"on": always_allow.STATE["on"]}
+
+
+@ultron_router.post("/v1/ultron/alwaysallow")
+def ultron_always_allow_set(req: _SwitchRequest, request: Request) -> dict[str, bool]:
+    _check(request, json_body=True)
+    _local_only(request)
+    # Switching on needs the Ultron window's own Origin, not just any local call.
+    if req.on and request.headers.get("origin") not in _ALLOWED_ORIGINS:
+        raise HTTPException(status_code=403, detail="Only from the Ultron window")
+    always_allow.set_on(req.on)
+    return {"on": always_allow.STATE["on"]}
+
+
+@ultron_router.post("/v1/ultron/stop")
+def ultron_stop(request: Request) -> dict[str, bool]:
+    """No further actions for the running request; also ends Pilot mode."""
+    _check(request, json_body=True)
+    from ultron.server import pilot_mode
+
+    always_allow.STATE["stop"] = True
+    pilot_mode.set_on(False)
+    always_allow.log("stop")
+    return {"stopped": True}
 
 
 @ultron_router.get("/v1/ultron/apps")

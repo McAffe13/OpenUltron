@@ -1,38 +1,56 @@
-import type React from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Shield, Square } from 'lucide-react';
+import { authHeaders } from '../lib/api';
+import { hub } from '../lib/phone';
+import { AlwaysAllowModal } from './AlwaysAllowModal';
 
-interface AlwaysAllowButtonProps {
-  isEnabled: boolean;
-  onToggle: () => void;
-  onStop?: (signalName: string) => void;
-}
+const post = (path: string, body: object) =>
+  fetch(`${hub()}${path}`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 
-export function AlwaysAllowButton({ isEnabled, onToggle, onStop }: AlwaysAllowButtonProps) {
-  const buttonClass = isEnabled
-    ? 'bg-red-600 hover:bg-red-500 text-white'
-    : 'bg-gray-700 hover:bg-gray-600 text-white';
+export function AlwaysAllowButton() {
+  const [on, setOn] = useState(false);
+  const [asking, setAsking] = useState(false);
+
+  // The server owns the switch: after a restart it reports OFF again.
+  const sync = useCallback(() => {
+    fetch(`${hub()}/v1/ultron/alwaysallow`, { headers: authHeaders() })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setOn(d.on === true))
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    sync();
+    const timer = setInterval(sync, 5000);
+    return () => clearInterval(timer);
+  }, [sync]);
+
+  const set = (next: boolean) => {
+    setAsking(false);
+    post('/v1/ultron/alwaysallow', { on: next }).finally(sync);
+  };
 
   return (
-    <div className="flex items-center gap-2">
+    <>
       <button
-        onClick={onToggle}
-        className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-2 transition-all ${buttonClass}`}
-        aria-label={isEnabled ? "Disable Always Allow mode" : "Enable Always Allow mode"}
+        type="button"
+        className="jv-icon"
+        style={on ? { width: 'auto', padding: '0 12px', background: '#dc2626', borderColor: '#dc2626', color: '#fff', display: 'flex', gap: 6 } : { width: 'auto', padding: '0 12px', display: 'flex', gap: 6 }}
+        onClick={() => (on ? set(false) : setAsking(true))}
+        aria-pressed={on}
       >
-        <Shield size={14} />
-        {isEnabled ? 'Always Allow: ON' : 'Always Allow'}
+        <Shield size={18} />
+        {on ? 'Always Allow: ON' : 'Always Allow'}
       </button>
-      
-      {onStop && (
-        <button
-          onClick={() => onStop('SIGTERM')}
-          className="p-1.5 rounded-md text-xs bg-yellow-700 hover:bg-yellow-600 text-white transition-all"
-          aria-label="Stop current action"
-          title="Stop running action"
-        >
-          <Square size={14} />
+      {on && (
+        <button type="button" className="jv-icon" aria-label="Stop actions" title="Stop actions" onClick={() => void post('/v1/ultron/stop', {})}>
+          <Square size={18} />
         </button>
       )}
-    </div>
+      <AlwaysAllowModal isOpen={asking} onClose={() => setAsking(false)} onEnable={() => set(true)} />
+    </>
   );
 }

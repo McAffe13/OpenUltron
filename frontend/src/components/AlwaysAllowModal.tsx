@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 interface AlwaysAllowModalProps {
@@ -12,18 +13,20 @@ export function AlwaysAllowModal({ isOpen, onClose, onEnable }: AlwaysAllowModal
   React.useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Only close the popup: the page's own Escape would leave the Ultron window.
+        e.stopImmediatePropagation();
         onClose();
       }
     };
     if (isOpen) {
-      window.addEventListener('keydown', handleEsc);
-      return () => window.removeEventListener('keydown', handleEsc);
+      window.addEventListener('keydown', handleEsc, true);
+      return () => window.removeEventListener('keydown', handleEsc, true);
     }
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
       <div className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-6 max-w-md w-full mx-4 animate-in fade-in zoom-in duration-200">
         <div className="flex justify-between items-start mb-4">
@@ -54,6 +57,7 @@ export function AlwaysAllowModal({ isOpen, onClose, onEnable }: AlwaysAllowModal
 
         <div className="flex gap-3">
           <button
+            autoFocus
             onClick={onClose}
             className="flex-1 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-md transition-colors"
           >
@@ -67,6 +71,7 @@ export function AlwaysAllowModal({ isOpen, onClose, onEnable }: AlwaysAllowModal
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
